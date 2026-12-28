@@ -24,19 +24,15 @@
   <div id="speed" class="anton"><span class="stroke" id="speed-v">0</span><small>KM/JAM</small></div>
   <div id="hype"><span class="anton">SORAK PENONTON</span><div class="bar"><i id="hype-fill"></i></div></div>
   <div id="gas-wrap">
-    <div id="gas-btn" class="burst anton">GAS!</div>
     <div><div class="anton small-lbl">STAMINA</div><div id="stamina"></div></div>
   </div>
-  <div id="ring-wrap">
-    <svg viewBox="0 0 132 132" class="ring">
-      <circle cx="66" cy="66" r="60" class="ring-bg"/>
-      <circle cx="66" cy="66" r="47" id="ring-target" class="ring-target"/>
-      <circle cx="66" cy="66" r="28" class="ring-core"/>
-    </svg>
-    <i id="ring-approach" class="ring-approach"></i>
-    <div class="anton ring-lbl">KETUK</div>
-    <div id="combo" class="anton"></div>
+  <!-- meter irama di bawah kaki pelari: pelan | PAS | ngebut -->
+  <div id="irama">
+    <div class="track"><i id="z-pelan" class="z pelan"></i><i id="z-pas" class="z pas"></i><i class="z ngebut"></i></div>
+    <b id="irama-mk"></b>
+    <span class="anton l">PELAN</span><span class="anton m">PAS</span><span class="anton r">NGEBUT</span>
   </div>
+  <div id="thumbs" class="hidden"><b class="anton l">KIRI</b><b class="anton r">KANAN</b></div>
   <div id="judge" class="anton stroke"></div>
   <div id="callout" class="anton stroke"></div>
   <div id="subcall" class="marker"></div>
@@ -67,9 +63,9 @@
 <!-- Cara main -->
 <section id="howto" class="screen dim hidden">
   <div class="howto-grid">
-    <div class="how"><b class="anton">1 · START</b><p><u>Tahan</u> jempol di layar <b>kanan</b>. <u>Lepas</u> saat "TIGA!". Awas teriakan "tiga" palsu dari penonton lawan. Curi start 2x = diskualifikasi.</p><i>Keyboard: tahan & lepas SPASI</i></div>
-    <div class="how"><b class="anton">2 · RITME</b><p><u>Ketuk</u> layar <b>kanan</b> tiap <u>dentuman musik</u>, saat kaki kanan Kilat menapak di cincin biru. Ikuti iramanya: makin rapi, cincinnya makin pudar. Kebanyakan ngetuk bikin <u>kesandung</u>.</p><i>Keyboard: SPASI · terasa telat? Pengaturan → Kalibrasi</i></div>
-    <div class="how"><b class="anton">3 · GAS</b><p><u>Tahan</u> layar <b>kiri</b> untuk ledakan tenaga. Stamina cepat habis, jadi pakai di akhir. Stamina habis = melambat.</p><i>Keyboard: tahan SHIFT</i></div>
+    <div class="how"><b class="anton">1 · START</b><p><u>Tahan</u> jempol di layar. <u>Lepas</u> saat "TIGA!". Awas teriakan "tiga" palsu dari penonton lawan. Curi start 2x = diskualifikasi.</p><i>Keyboard: tahan &amp; lepas SPASI (atau F / J)</i></div>
+    <div class="how"><b class="anton">2 · LARI</b><p>Ketuk layar <b>kiri</b> dan <b>kanan</b> <u>bergantian</u>: jempol kiri = kaki kiri, jempol kanan = kaki kanan. Jaga irama tetap <u>rata</u> di zona <b>PAS</b>. Kaki yang sama dua kali = <u>salah kaki</u>.</p><i>Keyboard: F dan J (atau ← →)</i></div>
+    <div class="how"><b class="anton">3 · NGEBUT</b><p>Ketuk <u>lebih cepat</u> dari zona PAS: lari makin kencang, tapi stamina cepat habis. Pakai di akhir. Terlalu cepat sampai berantakan = <u>kesandung</u>.</p><i>Lihat cahaya di bawah pelari: biru = pas, oranye = ngebut</i></div>
     <div class="how"><b class="anton">4 · DORONG DADA</b><p><u>Usap ke atas</u> 0,3–2,4 meter sebelum garis finis. Terlalu awal malah melambat.</p><i>Keyboard: W / ↑</i></div>
   </div>
   <button class="slab anton back" data-act="menu"><span>MENGERTI ▶</span></button>
@@ -83,33 +79,13 @@
     <button data-act="sound" class="slab anton"><span id="s-label">SUARA: NYALA</span></button>
     <button data-act="music" class="slab anton"><span id="m-label">MUSIK: NYALA</span></button>
     <button data-act="vibrate" class="slab anton"><span id="v-label">GETAR: NYALA</span></button>
-    <button data-act="calib" class="slab anton"><span id="c-label">KALIBRASI RITME: BELUM</span></button>
   </nav>
-  <p class="set-note">Kalibrasi: kalau ketukan sering dinilai telat/kecepetan padahal terasa pas
-    (misalnya pakai earphone Bluetooth), ukur jeda HP-mu di sini.</p>
+  <p class="set-note">Getar: HP bergetar singkat kalau salah kaki atau kesandung.</p>
   <p class="set-credit">Musik: "New Factory" &amp; "Night Club Chill", Alexander Ehlers (CC0) ·
     Sorakan penonton: "Crowd Cheering Sounds", Gregor Quendel (CC BY 4.0, dipotong &amp; dibuat loop) ·
     Efek antarmuka: Kenney (CC0)</p>
   <button class="slab anton back" data-act="menu"><span>KEMBALI ▶</span></button>
 </section>
-
-<!-- Kalibrasi ritme -->
-<section id="calib" class="screen dim hidden">
-  <div class="calib-box">
-    <div class="anton stroke set-title">KALIBRASI RITME</div>
-    <p>Dengarkan musiknya, lalu <u>ketuk layar di mana saja</u> tepat di setiap dentuman (bunyi "tik").
-      Pakai telinga, jangan lihat layar. 2 ketukan pemanasan + 12 ketukan.</p>
-    <div id="calib-pulse" class="calib-pulse"></div>
-    <div id="calib-count" class="anton">0 / 12</div>
-    <div id="calib-res" class="anton"></div>
-  </div>
-  <div class="calib-btns">
-    <button data-act="calib-retry" class="slab anton"><span>ULANGI</span></button>
-    <button id="calib-save" data-act="calib-save" class="slab anton red hidden"><span>SIMPAN</span></button>
-    <button data-act="settings" class="slab anton dark"><span>BATAL</span></button>
-  </div>
-</section>
-
 <!-- Perkenalan lawan -->
 <section id="intro" class="screen hidden">
   <div class="vs-row">

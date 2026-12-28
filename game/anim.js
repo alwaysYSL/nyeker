@@ -61,7 +61,9 @@ function apply(ch, P, base, w) {
 
 // Satu frame animasi.
 // state: "ready" | "run" | "lean" | "cool" | "win" | "lose"
-export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0 }, poses) {
+// wobble 0..1: irama tidak rata / kesandung (badan goyang, lengan berantakan)
+// tired 0..1: stamina hampir habis (membungkuk, ngos-ngosan)
+export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0, wobble = 0, tired = 0 }, poses) {
   const J = ch.userData.joints;
   if (state === "ready") {
     apply(ch, poses.ready, null, 1);
@@ -69,12 +71,14 @@ export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0 
   } else if (state === "run" || state === "cool") {
     const amp = state === "cool" ? Math.max(0.25, speedN) : 1;
     apply(ch, runPose(ch, phase, speedN, amp), blend < 1 ? poses.ready : null, blend);
+    if (state === "run") strain(J, time, wobble, tired);
   } else if (state === "lean") {
     const P = runPose(ch, phase, speedN, 0.8);
     const L = poses.lean;
     // badan atas dari pose condong, kaki tetap berlari
     for (const k of ["spine", "chest", "neck", "shoulderL", "shoulderR", "elbowL", "elbowR"]) P[k] = L[k];
     apply(ch, P, null, 1);
+    strain(J, time, wobble * 0.5, tired);
   } else if (state === "win") {
     apply(ch, poses.victory, null, 1);
     J.pelvis.position.y += Math.abs(Math.sin(time * 6)) * 0.06; // lompat-lompat kecil
@@ -89,6 +93,22 @@ export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0 
       t.t1.rotation.set(-0.35 - speedN * 0.9 + w * 0.15, t.a, 0);
       t.t2.rotation.set(0.5 - speedN * 0.4 + w * 0.35, t.a * 1.5, 0.3 * w);
     }
+  }
+}
+
+function strain(J, time, wobble, tired) {
+  if (wobble > 0.01) {
+    J.spine.rotation.z += Math.sin(time * 11) * 0.14 * wobble;
+    J.chest.rotation.y += Math.sin(time * 7.3) * 0.2 * wobble;
+    J.shoulderL.rotation.z += (0.25 + Math.sin(time * 9.1) * 0.35) * wobble;
+    J.shoulderR.rotation.z -= (0.25 + Math.sin(time * 8.2) * 0.35) * wobble;
+    J.neck.rotation.z += Math.sin(time * 6.1) * 0.15 * wobble;
+  }
+  if (tired > 0.01) {
+    J.spine.rotation.x -= 0.2 * tired;
+    J.neck.rotation.x += 0.1 * tired + Math.sin(time * 9) * 0.05 * tired; // ngos-ngosan
+    J.elbowL.rotation.x -= 0.3 * tired;
+    J.elbowR.rotation.x -= 0.3 * tired;
   }
 }
 

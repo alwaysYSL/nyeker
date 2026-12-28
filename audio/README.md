@@ -11,7 +11,7 @@ sesuai lisensinya di bawah.
 | `sorak-pendek.mp3` | "... - 04 - Strong cheering - II - Short", pack yang sama | Gregor Quendel | CC BY 4.0 | dipotong 4,5 dtk + fade, mono |
 | `sorak-menang.mp3` | "... - 03 - Strong cheering - I", pack yang sama | Gregor Quendel | CC BY 4.0 | dipotong 7 dtk + fade, mono |
 | `oke.wav`, `pas.wav`, `meleset.wav`, `kesandung.wav`, `klik.wav`, `hitung.wav`, `mulai.wav`, `kalah.wav` | [Interface Sounds](https://opengameart.org/content/interface-sounds) | Kenney (www.kenney.nl) | CC0 | hening di awal dibuang, volume dinormalisasi |
-| `tik.wav`, `langkah.wav` | dibuat dengan kode (`scripts/audio/buat_efek.py`) | proyek ini | sama dengan proyek | - |
+| `langkah.wav` | dibuat dengan kode (`scripts/audio/buat_efek.py`) | proyek ini | sama dengan proyek | - |
 
 Atribusi yang wajib (CC BY 4.0) juga tampil di layar Pengaturan game:
 "Crowd Cheering Sounds" oleh Gregor Quendel, CC BY 4.0, diubah (dipotong, dibuat loop).
@@ -24,7 +24,7 @@ dan `crowd/`, lalu:
 ```bash
 python scripts/audio/cari_ketukan.py   # cek BPM persis & posisi ketukan (lipat onset per ketukan)
 python scripts/audio/potong_lagu.py    # potong loop di batas birama + normalisasi loudness
-python scripts/audio/buat_efek.py      # tik, langkah, efek antarmuka, loop riuh penonton
+python scripts/audio/buat_efek.py      # langkah, efek antarmuka, loop riuh penonton
 ```
 
 Posisi ketukan 0 di tiap file loop (`beat0` di `game/music.js`) sudah dicek di Chrome:

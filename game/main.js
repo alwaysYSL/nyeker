@@ -16,9 +16,6 @@ const MANUAL = params.has("manual");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const LANE = { k: -0.75, b: 0.8 };
 const BET = 150;
-// Kompensasi jeda bawaan (detik) kalau belum kalibrasi: layar (±1 frame) + sentuhan HP.
-const DISPLAY_LATENCY = 0.02;
-const TOUCH_LATENCY = 0.02;
 
 const store = {
   load(k, d) {
@@ -49,7 +46,6 @@ if (!QUALITY[quality]) quality = "sedang";
 let soundOn = store.load("sound", true);
 let musicOn = store.load("music", true);
 let vibrateOn = store.load("vibrate", true);
-let tapOffset = store.load("offset", null); // ms, hasil kalibrasi (null = belum)
 let money = store.load("money", 500);
 let best = store.load("best", null);
 sfx.setEnabled(soundOn);
@@ -100,31 +96,35 @@ cloth.position.set(0.28, 0, 0);
 starter.userData.joints.handR.add(cloth);
 scene.add(starter);
 
-// Aba-aba ritme di kaki kanan Kilat: cincin di aspal mengecil ke ukuran telapak tepat saat
-// kaki menapak (= ketukan), lalu meletup sesuai hasil ketukan. Mata tetap di pelari.
+// Umpan balik di kaki: tiap ketukan meninggalkan letupan kecil di aspal di bawah kaki yang
+// diketuk (biru = irama pas, oranye = ngebut, putih = pelan, merah = salah kaki).
+// Cahaya di bawah pelari menyala biru saat iramanya di zona pas, oranye saat ngebut.
 const cueMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
-const cueRing = (r0, r1) => new THREE.RingGeometry(r0, r1, 64).rotateX(-Math.PI / 2);
-const cue = {
-  group: new THREE.Group(),
-  glow: new THREE.Mesh(new THREE.CircleGeometry(0.2, 48).rotateX(-Math.PI / 2), cueMat(0x33e1ff, 0.18)),
-  target: new THREE.Mesh(cueRing(0.16, 0.21), cueMat(0x33e1ff, 0.9)),
-  approach: new THREE.Mesh(cueRing(0.185, 0.215), cueMat(0xffffff, 0.95)),
-  burst: new THREE.Mesh(cueRing(0.14, 0.24), cueMat(0xffe600, 0)),
-  burstT: 0,
-};
-for (const m of [cue.glow, cue.target, cue.approach, cue.burst]) {
+const puffGeo = new THREE.RingGeometry(0.06, 0.16, 40).rotateX(-Math.PI / 2);
+const puffs = [];
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.Mesh(puffGeo, cueMat(0xffffff, 0));
   m.userData.noInk = true;
   m.renderOrder = 3;
   m.frustumCulled = false;
-  cue.group.add(m);
+  m.visible = false;
+  scene.add(m);
+  puffs.push({ m, t: 0 });
 }
-cue.group.position.y = 0.025;
-cue.group.visible = false;
-scene.add(cue.group);
-const BURST_COLOR = { perfect: 0xffe600, good: 0xffffff, miss: 0xff2d1f, stumble: 0xff2d1f };
-function cueBurst(kind) {
-  cue.burst.material.color.setHex(BURST_COLOR[kind] || 0xffffff);
-  cue.burstT = kind === "perfect" ? 1 : kind === "good" ? 0.75 : 0.5;
+let puffI = 0;
+const zoneGlow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 48).rotateX(-Math.PI / 2), cueMat(0x33e1ff, 0));
+zoneGlow.userData.noInk = true;
+zoneGlow.renderOrder = 2;
+zoneGlow.frustumCulled = false;
+zoneGlow.visible = false;
+scene.add(zoneGlow);
+const PUFF_COLOR = { pas: 0x33e1ff, ngebut: 0xff8a1f, pelan: 0xffffff, wrong: 0xff2d1f, stumble: 0xff2d1f };
+function footPuff(foot, kind) {
+  const p = puffs[puffI++ % puffs.length];
+  p.m.material.color.setHex(PUFF_COLOR[kind] || 0xffffff);
+  p.m.position.set(LANE.k + (foot === "R" ? 0.1 : -0.1), 0.022, K.ch.position.z - 0.22);
+  p.t = kind === "pelan" ? 0.55 : 1;
+  p.m.visible = true;
 }
 
 // Dunia statis (jalan, rumah, penonton, lampu): matriksnya dihitung sekali saja,
@@ -165,7 +165,6 @@ const G = {
   mode: "menu",
   modeT: 0, // detik sejak mode dimulai (waktu nyata)
   holding: false,
-  gasHeld: false,
   falseStarts: 0,
   count: null,
   raceT: 0,
@@ -180,15 +179,13 @@ const G = {
   shake: 0,
   hype: 0.3,
   lastSimWall: performance.now(),
-  stepIdx: { k: 0, b: 0 },
   outcome: null,
   fps: { frames: 0, t: 0, low: 0, checked: false },
   leanT: { k: 0, b: 0 },
-  lastBeat: 0,
-  cueFade: 1,
-  calib: null,
-  nextTick: null,
-  punch: 0,
+  lastZone: null,
+  thumbsT: 0,
+  glowO: 0,
+  ngebut: 0,
   resultAt: 0,
   prevMode: null,
 };
@@ -201,10 +198,10 @@ function resetRace() {
   G.slowmo = false;
   G.firstFinish = null;
   G.tauntDone = false;
-  G.stepIdx = { k: 0, b: 0 };
   G.leanT = { k: 0, b: 0 };
-  G.lastBeat = 0;
-  G.cueFade = 1;
+  G.lastZone = null;
+  G.glowO = 0;
+  G.ngebut = 0;
   G.outcome = null;
   K.ch.position.set(LANE.k, 0, 0.3);
   B.ch.position.set(LANE.b, 0, 0.3);
@@ -215,7 +212,7 @@ function resetRace() {
 resetRace();
 
 // ---------- layar ----------
-const SCREENS = ["menu", "howto", "intro", "result", "settings", "calib"];
+const SCREENS = ["menu", "howto", "intro", "result", "settings"];
 function showScreen(name) {
   for (const s of SCREENS) $(s).classList.toggle("hidden", s !== name);
   $("hud").classList.toggle("hidden", !["set", "count", "race"].includes(G.mode));
@@ -234,9 +231,6 @@ function setMode(mode) {
   else if (mode === "settings") {
     refreshMenu();
     showScreen("settings");
-  } else if (mode === "calib") {
-    startCalib();
-    showScreen("calib");
   }
   else if (mode === "intro") {
     resetRace();
@@ -247,8 +241,8 @@ function setMode(mode) {
     G.count = null;
     if (G.prevMode !== "falsestart") startRaceTrack();
     showScreen(null);
-    callout(isTouch ? "TAHAN!" : "TAHAN SPASI!", "", "jempol kanan · lepas saat TIGA");
-    hint(isTouch ? "Tahan layar kanan untuk siap-siap" : "Tahan SPASI untuk siap-siap");
+    callout(isTouch ? "TAHAN!" : "TAHAN SPASI!", "", "lepas saat TIGA, lalu ketuk kiri-kanan");
+    hint(isTouch ? "Tahan jempol di layar untuk siap-siap" : "Tahan SPASI untuk siap-siap");
     hideShout();
   } else if (mode === "result") showScreen("result");
 }
@@ -257,7 +251,6 @@ function refreshMenu() {
   $("s-label").textContent = `SUARA: ${soundOn ? "NYALA" : "MATI"}`;
   $("m-label").textContent = `MUSIK: ${musicOn ? "NYALA" : "MATI"}`;
   $("v-label").textContent = navigator.vibrate ? `GETAR: ${vibrateOn ? "NYALA" : "MATI"}` : "GETAR: TIDAK ADA DI HP INI";
-  $("c-label").textContent = `KALIBRASI RITME: ${tapOffset === null ? "BELUM" : Math.round(tapOffset) + " MS"}`;
   $("q-label").textContent = `KUALITAS: ${QUALITY[quality].label}`;
   $("money").textContent = `DUIT JALANAN: ${money < 0 ? "-" : ""}${Math.abs(money)}RB${money < 0 ? " (UTANG)" : ""}`;
   $("best").textContent = `REKOR: ${best ? best.toFixed(2).replace(".", ",") + " DTK" : "-"}`;
@@ -332,9 +325,9 @@ function toast(text) {
 
 function judgePopup(kind) {
   const el = $("judge");
-  const txt = { perfect: "PAS!", good: "OKE", miss: "MELESET", stumble: "KESANDUNG!", lean: "DORONG!", early: "KECEPETAN!" }[kind] || kind;
+  const txt = { pas: "PAS!", ngebut: "NGEBUT!", wrong: "SALAH KAKI!", stumble: "KESANDUNG!", lean: "DORONG!", early: "KECEPETAN!" }[kind] || kind;
   el.textContent = txt;
-  el.className = "anton stroke " + (kind === "lean" ? "perfect" : kind === "early" ? "stumble" : kind);
+  el.className = "anton stroke " + ({ pas: "perfect", lean: "perfect", ngebut: "ngebut", early: "stumble", wrong: "stumble" }[kind] || kind);
   restartAnim(el, POP, 500);
 }
 
@@ -342,7 +335,7 @@ function judgePopup(kind) {
 // Satu jam untuk lagu balapan, hitung mundur, simulasi, dan aba-aba ritme. Kalau lagu
 // balapan diputar, ketukan 0 = saat awal loop TERDENGAR (bukan saat dijadwalkan). Tanpa suara
 // (atau saat pengujian), jam virtual dengan tempo yang sama.
-const BEAT_MS = 60000 / R.BPM;
+const BEAT_MS = 60000 / TRACKS.balapan.bpm;
 const beatClock = { t0: 0 };
 const wallNow = () => (MANUAL ? clock * 1000 : performance.now());
 const beatAt = (ms) => (ms - beatClock.t0) / BEAT_MS;
@@ -355,7 +348,6 @@ function startRaceTrack() {
   const m = sfx.music;
   if (m && m.play("balapan", { delay: 0.12, fadeIn: 0.6 })) syncClock();
   else beatClock.t0 = wallNow() + 120;
-  G.nextTick = null;
 }
 
 // ---------- hitung mundur & start ----------
@@ -369,7 +361,7 @@ function startCount() {
     G.count.nodes.push(sfx.at("hitung", m.ctxAtBeat(C.satu), { gain: 0.8 }), sfx.at("hitung", m.ctxAtBeat(C.dua), { gain: 0.8 }), sfx.at("mulai", m.ctxAtBeat(C.go), { gain: 0.7 }));
   }
   hint("");
-  callout("SIAP...", "", "ikuti dentumannya");
+  callout("SIAP...", "", "");
 }
 
 function updateCount() {
@@ -401,8 +393,9 @@ function go(goBeat) {
 
 function launchPlayer(rt) {
   if (G.k.started) return;
-  R.launch(G.k, Math.max(0, rt), G.raceT); // fase = ketukan sejak TIGA menurut jam simulasi
-  hint(isTouch ? "Ketuk kanan tiap dentuman (kaki kanan menapak) · tahan kiri = GAS" : "SPASI tiap dentuman (kaki kanan menapak) · tahan SHIFT = GAS", 3500);
+  R.launch(G.k, Math.max(0, rt));
+  G.thumbsT = wallNow();
+  hint(isTouch ? "Ketuk KIRI-KANAN bergantian · jaga irama di zona PAS · lebih cepat = NGEBUT" : "F / J bergantian · jaga irama di zona PAS · lebih cepat = NGEBUT", 3500);
 }
 
 function falseStart() {
@@ -420,61 +413,6 @@ function falseStart() {
   }
 }
 
-// ---------- kalibrasi ritme ----------
-// Pemain mengetuk mengikuti dentuman lagu balapan. Selisih (median) antara ketukan dan
-// ketukan musik = jeda HP ini (speaker/Bluetooth + layar sentuh + reaksi), dipakai saat balapan.
-const CALIB_N = 12;
-const CALIB_SKIP = 2;
-function startCalib() {
-  G.calib = { n: 0, taps: [], result: null };
-  $("calib-count").textContent = `0 / ${CALIB_N}`;
-  $("calib-res").textContent = "";
-  $("calib-save").classList.add("hidden");
-  sfx.unlock();
-  sfx.forceMusic(true);
-  startRaceTrack();
-}
-function stopCalib(save) {
-  if (!G.calib) return;
-  if (save && G.calib.result !== null) {
-    tapOffset = G.calib.result;
-    store.save("offset", tapOffset);
-  }
-  G.calib = null;
-  sfx.forceMusic(false);
-}
-function calibTap(t) {
-  const C = G.calib;
-  const m = sfx.music;
-  if (!C || C.result !== null || !m || m.current !== "balapan") return;
-  const b = Math.round(beatAt(t));
-  const d = t - msAtBeat(b);
-  C.n++;
-  restartAnim($("calib-pulse"), HIT, 250);
-  if (C.n <= CALIB_SKIP) {
-    $("calib-res").textContent = "pemanasan...";
-    return;
-  }
-  C.taps.push(d);
-  $("calib-count").textContent = `${C.taps.length} / ${CALIB_N}`;
-  $("calib-res").textContent = `${d >= 0 ? "+" : ""}${Math.round(d)} ms`;
-  if (C.taps.length < CALIB_N) return;
-  const sorted = [...C.taps].sort((a, z) => a - z);
-  const med = sorted[Math.floor(sorted.length / 2)];
-  const mad = [...C.taps].map((x) => Math.abs(x - med)).sort((a, z) => a - z)[Math.floor(C.taps.length / 2)];
-  if (mad > 70) {
-    $("calib-res").textContent = "Ketukan belum rata. Coba ULANGI, ikuti dentumannya.";
-    return;
-  }
-  C.result = Math.max(-80, Math.min(300, med));
-  $("calib-res").textContent = `Jeda HP ini: ${Math.round(C.result)} ms`;
-  $("calib-save").classList.remove("hidden");
-}
-$("calib").addEventListener("pointerdown", (e) => {
-  if (e.target.closest("button")) return;
-  e.preventDefault();
-  calibTap(eventTime(e));
-});
 
 // ---------- input ----------
 function rightDown(eventTime) {
@@ -484,10 +422,7 @@ function rightDown(eventTime) {
     G.mode = "count";
     G.modeT = 0;
     startCount();
-  } else if (G.mode === "race") {
-    if (G.k.started) playerTap(eventTime);
-    else G.holding = true;
-  }
+  } else if (G.mode === "race" && !G.k.started) G.holding = true;
 }
 
 function rightUp() {
@@ -497,39 +432,36 @@ function rightUp() {
   else if (G.mode === "race" && wasHolding && !G.k.started) launchPlayer((wallNow() - G.goReal) / 1000);
 }
 
-// Jeda yang dikurangkan dari waktu ketukan (detik): hasil kalibrasi kalau ada.
-function tapLatency(touchEvent) {
-  if (tapOffset !== null) return tapOffset / 1000;
-  return DISPLAY_LATENCY + (touchEvent ? TOUCH_LATENCY : 0);
-}
-
 // Waktu sentuhan sebenarnya: event.timeStamp dicatat browser saat jari menyentuh layar,
-// jadi ketukan tetap dinilai tepat walau JavaScript sedang sibuk menggambar frame.
+// jadi irama tetap terukur rapi walau JavaScript sedang sibuk menggambar frame.
 function eventTime(e) {
   const now = performance.now();
   const t = e && e.timeStamp;
   return t > now - 500 && t <= now + 1 ? t : now;
 }
 
-function playerTap(eventTime = performance.now(), latency = tapLatency(false)) {
+// Satu ketukan jempol = satu langkah kaki itu.
+function playerFoot(foot, evTime = performance.now()) {
   const k = G.k;
-  if (!k.started || k.time !== null) return;
-  // nilai ketukan pada fase saat sentuhan terjadi, bukan saat frame berikutnya
-  const extra = ((eventTime - G.lastSimWall) / 1000 - latency) * G.timeScale;
-  const c = R.cadence(k);
-  k.phase += c * extra;
-  const res = R.tap(k);
-  k.phase -= c * extra;
+  if (G.mode !== "race" || !k.started || k.time !== null) return;
+  const t = G.raceT + ((evTime - G.lastSimWall) / 1000) * G.timeScale;
+  const res = R.footTap(k, foot, t);
   if (!res) return;
-  judgePopup(res.judge);
-  sfx.judge(res.judge);
-  cueBurst(res.judge);
-  if (res.judge === "miss" || res.judge === "stumble") G.cueFade = 1;
-}
-
-function setGas(on) {
-  if (on && !G.gasHeld && G.mode === "race" && G.k.started) sfx.gas();
-  G.gasHeld = on;
+  footPuff(foot, res.judge);
+  sfx.step(res.judge === "wrong" ? 0.5 : 0.9);
+  if (res.judge === "wrong" || res.judge === "stumble") {
+    judgePopup(res.judge);
+    sfx.judge("stumble");
+    if (vibrateOn) navigator.vibrate?.(40);
+    G.lastZone = null;
+  } else if (res.judge !== G.lastZone) {
+    // teks hanya saat zona berganti, bukan tiap ketukan
+    if (res.judge !== "pelan" && k.pos > 3) {
+      judgePopup(res.judge);
+      if (res.judge === "ngebut") sfx.gas();
+    }
+    G.lastZone = res.judge;
+  }
 }
 
 function doLean() {
@@ -545,16 +477,12 @@ const touch = $("touch");
 const pointers = new Map();
 touch.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  const side = e.clientX < window.innerWidth * 0.4 ? "L" : "R";
+  sfx.unlock();
+  const side = e.clientX < window.innerWidth * 0.5 ? "L" : "R";
   pointers.set(e.pointerId, { side, y0: e.clientY, t0: performance.now(), swiped: false });
   try { touch.setPointerCapture(e.pointerId); } catch { /* tidak wajib */ }
-  if (side === "L") setGas(true);
-  else {
-    if (G.mode === "race" && G.k.started) {
-      sfx.unlock();
-      playerTap(eventTime(e), tapLatency(e.pointerType === "touch"));
-    } else rightDown();
-  }
+  if (G.mode === "race" && G.k.started) playerFoot(side, eventTime(e));
+  else rightDown();
 });
 touch.addEventListener("pointermove", (e) => {
   const p = pointers.get(e.pointerId);
@@ -565,35 +493,33 @@ touch.addEventListener("pointermove", (e) => {
   }
 });
 function pointerEnd(e) {
-  const p = pointers.get(e.pointerId);
-  if (!p) return;
+  if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
-  if (p.side === "L") setGas([...pointers.values()].some((q) => q.side === "L"));
-  else rightUp();
+  rightUp();
 }
 touch.addEventListener("pointerup", pointerEnd);
 touch.addEventListener("pointercancel", pointerEnd);
 
+const KEY_L = new Set(["KeyF", "KeyA", "ArrowLeft"]);
+const KEY_R = new Set(["KeyJ", "KeyL", "ArrowRight"]);
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
-  if (e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") {
+  const foot = KEY_L.has(e.code) ? "L" : KEY_R.has(e.code) ? "R" : null;
+  if (foot || e.code === "Space") {
     e.preventDefault();
-    if (G.mode === "calib") calibTap(eventTime(e));
-    else if (G.mode === "race" && G.k.started) playerTap(eventTime(e));
-    else rightDown();
-  } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF") setGas(true);
-  else if (e.code === "KeyW" || e.code === "ArrowUp") doLean();
+    if (G.mode === "race" && G.k.started) {
+      if (foot) playerFoot(foot, eventTime(e));
+    } else rightDown();
+  } else if (e.code === "KeyW" || e.code === "ArrowUp") doLean();
   else if (e.code === "Enter" || e.code === "Escape") {
     if (G.mode === "menu") act("race");
     else if (G.mode === "intro") act("toline");
     else if (G.mode === "result") act(e.code === "Escape" ? "menu" : "race");
     else if (G.mode === "howto" || G.mode === "settings") act("menu");
-    else if (G.mode === "calib") act("settings");
   }
 });
 window.addEventListener("keyup", (e) => {
-  if (e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") rightUp();
-  else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF") setGas(false);
+  if (KEY_L.has(e.code) || KEY_R.has(e.code) || e.code === "Space") rightUp();
 });
 
 function act(name) {
@@ -607,10 +533,7 @@ function act(name) {
     setMode("intro");
   } else if (name === "toline") setMode("set");
   else if (name === "howto") setMode("howto");
-  else if (name === "settings") {
-    stopCalib(false);
-    setMode("settings");
-  } else if (name === "music") {
+  else if (name === "settings") setMode("settings"); else if (name === "music") {
     musicOn = !musicOn;
     sfx.setMusic(musicOn);
     store.save("music", musicOn);
@@ -620,11 +543,6 @@ function act(name) {
     store.save("vibrate", vibrateOn);
     if (vibrateOn) navigator.vibrate?.(30);
     refreshMenu();
-  } else if (name === "calib") setMode("calib");
-  else if (name === "calib-retry") startCalib();
-  else if (name === "calib-save") {
-    stopCalib(true);
-    setMode("settings");
   }
   else if (name === "menu") setMode("menu");
   else if (name === "quality") {
@@ -712,7 +630,6 @@ function cameraTarget(time) {
     case "menu":
     case "howto":
     case "settings":
-    case "calib":
       tPos.set(-0.25 + Math.sin(time * 0.2) * 0.15, 1.3 + Math.sin(time * 0.13) * 0.05, -2.7);
       tLook.set(0.15, 1.1, 0.3);
       tFov = 40;
@@ -741,7 +658,7 @@ function cameraTarget(time) {
         const sn = k.v / k.p.vmax;
         tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05, kz + 2.25);
         tLook.set(LANE.k + 0.3, 1.1, kz - 6);
-        tFov = 54 + sn * 9;
+        tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
       }
       break;
     case "result":
@@ -771,7 +688,7 @@ function updateCamera(dt, time) {
     }
     baseFov += (tFov - baseFov) * a;
   }
-  camera.fov = baseFov - G.punch; // hentakan kecil di setiap ketukan
+  camera.fov = baseFov;
   camera.position.copy(camPos);
   if (G.shake > 0) {
     camera.position.x += (Math.random() - 0.5) * G.shake * 0.25;
@@ -793,7 +710,8 @@ for (let i = 0; i < 10; i++) {
 }
 const H = {
   dist: $("dist").firstChild, prog: $("prog-fill"), mkK: $("mk-k"), mkB: $("mk-b"), speed: $("speed-v"), delta: $("delta"),
-  progIn: $("prog-fill").firstChild, gas: $("gas-btn"), hype: $("hype-fill"), ring: $("ring-approach"), target: $("ring-target"), combo: $("combo"), progress: $("progress"),
+  progIn: $("prog-fill").firstChild, hype: $("hype-fill"), progress: $("progress"),
+  irama: $("irama"), iramaMk: $("irama-mk"), zPelan: $("z-pelan"), zPas: $("z-pas"), thumbs: $("thumbs"),
   last: new Map(), progW: 0,
 };
 function put(key, v, apply) {
@@ -832,26 +750,30 @@ function updateHud() {
   const segs = Math.ceil(k.stamina * 10);
   const low = k.stamina < 0.25;
   put("stam", segs * 2 + (low ? 1 : 0), () => stamEls.forEach((s, i) => { s.className = i < segs ? (low ? "low" : "on") : ""; }));
-  put("gasOn", G.gasHeld && k.stamina > 0.02 && k.started, (v) => H.gas.classList.toggle("on", v));
-  put("gasEmpty", k.stamina <= 0.02, (v) => H.gas.classList.toggle("empty", v));
   put("hype", Math.round(G.hype * 100), (v) => (H.hype.style.transform = `scaleX(${v / 100})`));
-  if (k.started && k.time === null && !G.slowmo) {
-    const frac = k.phase - Math.floor(k.phase);
-    H.ring.style.transform = `scale(${((1 + (1 - frac) * 1.5) / 2.5).toFixed(4)})`;
-    put("ringO", (Math.min(1, 0.35 + frac) * G.cueFade).toFixed(2), (v) => (H.ring.style.opacity = v));
-  } else put("ringO", "0", (v) => (H.ring.style.opacity = v));
-  put("taunt", k.taunt > 0, (v) => H.target.classList.toggle("taunt", v));
-  put("cueFade", (0.3 + 0.7 * G.cueFade).toFixed(2), (v) => (H.target.style.opacity = v));
-  put("combo", k.combo >= 3 ? `RITME x${k.combo}` : "", (v) => (H.combo.textContent = v));
+  // meter irama di bawah kaki: 0% = 0,5x zona nyaman, 100% = 1,6x
+  const toPct = (rn) => Math.max(0, Math.min(100, ((rn - 0.5) / 1.1) * 100));
+  const w = R.zoneWidth(k);
+  put("zone", w.toFixed(3), () => {
+    H.zPelan.style.width = `${toPct(1 - w)}%`;
+    H.zPas.style.width = `${toPct(1 + w) - toPct(1 - w)}%`;
+  });
+  const racing = k.started && k.time === null && !G.slowmo;
+  put("iramaOn", racing, (v) => H.irama.classList.toggle("on", v));
+  if (racing) put("mk", Math.round(toPct(k.rate / k.p.comfort) * 2) / 2, (v) => (H.iramaMk.style.transform = `translateX(${v * 1.8}px)`));
+  put("taunt", k.taunt > 0, (v) => H.irama.classList.toggle("taunt", v));
+  // petunjuk jempol kiri/kanan: saat siap start dan 3 detik pertama lari
+  const showThumbs = G.mode === "set" || G.mode === "count" || (G.mode === "race" && (!k.started || wallNow() - G.thumbsT < 3000));
+  put("thumbs", showThumbs, (v) => H.thumbs.classList.toggle("hidden", !v));
 }
 
 // ---------- loop ----------
 const SUB = 1 / 120;
 const HUD_MODES = new Set(["set", "count", "race", "falsestart"]);
-const CALM_MODES = new Set(["menu", "howto", "settings", "calib"]);
+const CALM_MODES = new Set(["menu", "howto", "settings"]);
 const MENU_MODES = new Set(["menu", "howto", "intro", "settings"]);
 
-// Lagu menu, ketukan pemandu, getar, aba-aba di kaki, penonton & kamera yang ikut ketukan.
+// Lagu menu/balapan, penonton yang melompat mengikuti ketukan lagu, umpan balik di kaki.
 function updateRhythm(dt) {
   const k = G.k;
   const now = wallNow();
@@ -862,49 +784,29 @@ function updateRhythm(dt) {
     if (want === null && m.current) m.stop(0.6);
     else if (want && m.current !== want) m.play(want, { fadeIn: G.mode === "result" ? 2 : 0.8 });
   }
-  const racing = G.mode === "race" && k.started && k.time === null && !G.slowmo;
-  // ketukan pemandu ("tik") di setiap ketukan, dijadwalkan ±150 ms sebelum berbunyi.
-  // Saat irama sudah rapi (combo), tik ikut memudar bersama cincin.
-  const guide = racing || G.mode === "count" || G.mode === "set" || G.mode === "calib";
-  if (m && m.current === "balapan" && guide) {
-    const gain = G.mode === "calib" ? 0.6 : G.mode === "set" ? 0.3 : 0.5 * (racing ? 0.35 + 0.65 * G.cueFade : 1);
-    const nowB = beatAt(now);
-    if (G.nextTick === null || G.nextTick < Math.ceil(nowB)) G.nextTick = Math.ceil(nowB);
-    const ahead = beatAt(now + 150);
-    while (G.nextTick <= ahead) {
-      sfx.tick(m.ctxAtBeat(G.nextTick), gain);
-      G.nextTick++;
-    }
-  } else G.nextTick = null;
-  // ketukan lagu yang sedang diputar, untuk penonton yang melompat mengikuti irama
   let beatNow = beatAt(now);
   if (m && m.current && m.current !== "balapan") beatNow = (now - m.perfAtBeat(0)) / (60000 / TRACKS[m.current].bpm);
   HATCH.uBeat.value = beatNow;
-  G.punch = racing ? 0.9 * Math.pow(1 - (k.phase - Math.floor(k.phase)), 10) : 0;
-  if (racing) {
-    // getar ±12 ms sebelum ketukan supaya terasa tepat (motor getar butuh waktu)
-    const nb = Math.floor(k.phase + R.cadence(k) * 0.012);
-    if (nb > G.lastBeat) {
-      G.lastBeat = nb;
-      if (vibrateOn && navigator.vibrate) navigator.vibrate(14);
-    }
-    const target = k.combo >= 4 ? Math.max(0.12, 1 - (k.combo - 3) * 0.22) : 1;
-    G.cueFade = target > G.cueFade ? target : G.cueFade + (target - G.cueFade) * Math.min(1, dt * 3);
+
+  const racing = G.mode === "race" && k.started && k.time === null;
+  const z = racing ? R.zoneOf(k) : null;
+  const ng = racing && k.stamina > 0.02 ? R.ngebutAmount(k) : 0;
+  G.ngebut += (ng - G.ngebut) * Math.min(1, dt * 4);
+  const glowTarget = !racing || G.slowmo ? 0 : z === "pas" ? 0.3 : z === "ngebut" ? 0.42 : 0;
+  G.glowO += (glowTarget - G.glowO) * Math.min(1, dt * 8);
+  zoneGlow.visible = G.glowO > 0.01;
+  if (zoneGlow.visible) {
+    zoneGlow.material.color.setHex(z === "ngebut" ? 0xff8a1f : 0x33e1ff);
+    zoneGlow.material.opacity = G.glowO * (0.85 + 0.15 * Math.sin(now * 0.02));
+    zoneGlow.position.set(LANE.k, 0.02, K.ch.position.z - 0.15);
   }
-  cue.burstT = Math.max(0, cue.burstT - dt * 3.5);
-  cue.group.visible = racing || cue.burstT > 0.01;
-  if (cue.group.visible) {
-    cue.group.position.x = LANE.k + 0.09;
-    cue.group.position.z = K.ch.position.z - 0.32; // titik kaki mendarat, sedikit di depan pinggul
-    const frac = k.phase - Math.floor(k.phase);
-    const sc = 1 + (1 - frac) * 1.5;
-    cue.approach.scale.set(sc, 1, sc);
-    cue.approach.material.opacity = racing ? Math.min(1, 0.35 + frac) * G.cueFade : 0;
-    cue.target.material.opacity = racing ? 0.3 + 0.6 * G.cueFade : 0;
-    cue.glow.material.opacity = racing ? (0.08 + 0.3 * Math.pow(frac, 6)) * (0.4 + 0.6 * G.cueFade) + cue.burstT * 0.4 : cue.burstT * 0.4;
-    const bs = 1 + (1 - cue.burstT) * 1.6;
-    cue.burst.scale.set(bs, 1, bs);
-    cue.burst.material.opacity = cue.burstT * 0.95;
+  for (const p of puffs) {
+    if (p.t <= 0) continue;
+    p.t = Math.max(0, p.t - dt * 2.6);
+    const sc = 1 + (1 - p.t) * 1.5;
+    p.m.scale.set(sc, 1, sc);
+    p.m.material.opacity = p.t * 0.9;
+    p.m.visible = p.t > 0;
   }
 }
 function simulate(dtSim) {
@@ -916,12 +818,10 @@ function simulate(dtSim) {
     remaining -= h;
     G.raceT += h;
     if (!b.started && G.raceT >= G.aiRt) R.launch(b, G.aiRt);
-    k.gas = G.gasHeld;
-    for (const ev of R.step(k, h, G.raceT)) {
-      if (ev.type === "auto-miss" && k.pos > 1) judgePopup("miss");
-      if (ev.type === "finish") onFinish("k");
-    }
+    for (const ev of R.step(k, h, G.raceT)) if (ev.type === "finish") onFinish("k");
+    const bs = b.steps;
     for (const ev of R.stepAI(b, h, G.raceT)) if (ev.type === "finish") onFinish("b");
+    if (b.steps > bs) sfx.step(0.35); // langkah Bongkeng, lebih pelan
     if (G.firstFinish !== null) break;
   }
   // otomatis start kalau pemain terlalu lama menahan setelah TIGA
@@ -964,8 +864,8 @@ function update(dt, time, render = true) {
       k.taunt = 2.2;
       shout("LAMBAT LU, KILAT!!", 2000, { right: "12%", top: "26%" });
     }
-    // Simulasi dikunci ke jam ketukan (bukan dijumlah dari dt), jadi langkah Kilat tidak
-    // pernah bergeser dari musik walau frame tersendat. Slow-mo: ritme sudah tidak dinilai.
+    // Simulasi dikunci ke jam (bukan dijumlah dari dt), jadi cap waktu sentuhan selalu cocok
+    // dengan waktu simulasi walau frame tersendat. Slow-mo: irama terakhir dipertahankan.
     if (!G.slowmo) {
       simulate(Math.min(1, Math.max(0, (wallNow() - G.goReal) / 1000 - G.raceT)));
       G.lastSimWall = G.goReal + G.raceT * 1000;
@@ -974,9 +874,6 @@ function update(dt, time, render = true) {
       G.lastSimWall = wallNow();
     }
     if (G.firstFinish !== null) finishRace(false);
-    // langkah kaki
-    footstep("k", k, 1);
-    footstep("b", b, 0.55);
     // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
     const F = G.fps;
     if (!F.checked && G.raceT > 0.5) {
@@ -998,11 +895,11 @@ function update(dt, time, render = true) {
   let hype = 0.3;
   if (G.mode === "count" || G.mode === "set") hype = 0.45;
   if (G.mode === "falsestart") hype = 0.9;
-  if (G.mode === "race") hype = Math.min(1, 0.55 + Math.min(0.3, k.combo * 0.025) + (G.slowmo ? 0.35 : 0));
+  if (G.mode === "race") hype = Math.min(1, 0.55 + (R.zoneOf(k) === "pelan" ? 0 : 0.2) + G.ngebut * 0.15 + (G.slowmo ? 0.35 : 0));
   if (G.mode === "result") hype = G.outcome === "win" ? 1 : 0.5;
   G.hype += (hype - G.hype) * Math.min(1, dt * 3);
   HATCH.uCrowdHype.value = G.hype;
-  sfx.crowdLevel(CALM_MODES.has(G.mode) ? (G.mode === "calib" ? 0 : 0.2) : G.hype);
+  sfx.crowdLevel(CALM_MODES.has(G.mode) ? 0.2 : G.hype);
   updateRhythm(dt);
 
   // posisi & animasi pelari
@@ -1026,12 +923,6 @@ function update(dt, time, render = true) {
   if (render) draw();
 }
 
-function footstep(key, r, loud) {
-  const si = Math.floor(r.phase * 2);
-  if (r.started && si > G.stepIdx[key] && r.v > 1) sfx.step(loud * Math.min(1, r.v / 6));
-  G.stepIdx[key] = si;
-}
-
 function animateRunner(R_, r, key, dt, time) {
   const sn = r.v / r.p.vmax;
   let state = "ready";
@@ -1042,7 +933,13 @@ function animateRunner(R_, r, key, dt, time) {
     else state = r.time === null ? "run" : "cool";
   }
   const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
-  animate(R_.ch, { state, phase: r.phase, speedN: Math.min(1, sn), blend, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+  // kaki mengikuti ketukan: fase tampilan mengejar fase langkah dengan cepat (tanpa patah)
+  if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
+  R_.anim += (r.phase - R_.anim) * (1 - Math.exp(-dt * 16));
+  if (r.phase - R_.anim > 1.2) R_.anim = r.phase - 1.2;
+  const wobble = r.started && r.time === null ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
+  const tired = r.started && r.time === null ? Math.max(0, 1 - r.stamina / 0.25) : 0;
+  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
 }
 
 function draw() {
@@ -1091,6 +988,7 @@ else draw();
 
 // ---------- hook pengujian otomatis (?debug=1) ----------
 if (DEBUG) {
+  const auto = {};
   window.__nyeker = {
     G,
     THREE,
@@ -1106,19 +1004,21 @@ if (DEBUG) {
     act,
     rightDown,
     rightUp,
-    setGas,
     doLean,
-    tap: () => playerTap(G.lastSimWall),
-    // ketukan dengan cap waktu tertentu (seperti event.timeStamp dari browser)
-    tapAt: (ms) => playerTap(ms),
+    foot: (f, ms) => playerFoot(f, ms ?? G.lastSimWall),
     // majukan waktu game tanpa menggambar (untuk pengujian), lalu gambar sekali
     step(seconds, fps = 60, opts = {}) {
       for (let i = 0; i < seconds * fps; i++) {
         clock += 1 / fps;
-        if (opts.autoTap && G.mode === "race" && G.k.started && G.k.time === null) {
+        // autoTap: jempol simulasi kiri-kanan rata di tengah zona (opts.rate = irama relatif)
+        if (opts.autoTap && G.mode === "race" && G.k.started && G.k.time === null && !G.slowmo) {
           const k = G.k;
-          const n = Math.round(k.phase);
-          if (n > k.judged && Math.abs(k.phase - n) * 1 < 0.06) R.tap(k);
+          if (!auto.next || auto.race !== G.k) Object.assign(auto, { race: G.k, next: G.raceT, foot: "L" });
+          while (auto.next <= G.raceT + 1 / fps) {
+            auto.foot = auto.foot === "L" ? "R" : "L";
+            playerFoot(auto.foot, G.lastSimWall + (auto.next - G.raceT) * 1000);
+            auto.next += 1 / (k.p.comfort * (opts.rate || 1));
+          }
         }
         update(1 / fps, clock, false);
       }
