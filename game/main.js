@@ -1,0 +1,787 @@
+// Nyeker: prototipe balapan. Satu balapan lawan Bongkeng di Gang Mawar.
+import * as THREE from "three";
+import { buildArena, updateGlowPoints } from "../src/scene.js";
+import { comicify, comicMat, InkRenderer, HATCH } from "../src2/comic.js";
+import { createCharacter2, setPose2 } from "../src2/character2.js";
+import * as R from "./race.js";
+import { animate, posesFor } from "./anim.js";
+import { sfx } from "./audio.js";
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const DEBUG = params.has("debug");
+const isTouch = matchMedia("(pointer: coarse)").matches;
+const LANE = { k: -0.75, b: 0.8 };
+const BET = 150;
+// Kompensasi jeda layar sentuh (detik). Sentuhan di HP biasanya sedikit terlambat terbaca.
+const TOUCH_LATENCY = 0.02;
+
+const store = {
+  load(k, d) {
+    try {
+      const v = localStorage.getItem("nyeker." + k);
+      return v === null ? d : JSON.parse(v);
+    } catch {
+      return d;
+    }
+  },
+  save(k, v) {
+    try {
+      localStorage.setItem("nyeker." + k, JSON.stringify(v));
+    } catch {
+      // mode privat: abaikan
+    }
+  },
+};
+
+const QUALITY = {
+  tinggi: { dpr: 2, ink: true, shadow: 2048, label: "TINGGI" },
+  sedang: { dpr: 1.5, ink: true, shadow: 1024, label: "SEDANG" },
+  rendah: { dpr: 1, ink: false, shadow: 0, label: "RENDAH" },
+};
+const Q_ORDER = ["tinggi", "sedang", "rendah"];
+let quality = params.get("q") || store.load("quality", isTouch ? "sedang" : "tinggi");
+if (!QUALITY[quality]) quality = "sedang";
+let soundOn = store.load("sound", true);
+let money = store.load("money", 500);
+let best = store.load("best", null);
+sfx.setEnabled(soundOn);
+
+// ---------- renderer & dunia ----------
+const canvas = $("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+await Promise.all([document.fonts.load("64px Anton"), document.fonts.load("20px Marker")]).catch(() => {});
+
+const scene = buildArena({ night: true, animatedCrowd: true, lamps: 5, gap: [-89, -104, 1] });
+comicify(scene);
+scene.traverse((o) => { if (o.isMesh && o.material && o.material.side === THREE.BackSide) o.userData.outline = true; });
+scene.traverse((o) => { if (o.isHemisphereLight) o.intensity = 2.1; });
+HATCH.uExposure.value = 0.5;
+HATCH.uShadowTint.value.setRGB(0.72, 0.68, 1.0);
+const sun = scene.userData.sun;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.03;
+Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 40 });
+const heroKey = new THREE.PointLight(0xffe2b8, 30, 9, 1.2);
+const heroRim = new THREE.DirectionalLight(0x6fd8ff, 2.2);
+scene.add(heroKey, heroRim, heroRim.target);
+
+function makeRunner(outfit, x) {
+  const ch = createCharacter2(outfit, { expression: "grit" });
+  ch.position.set(x, 0, 0.3);
+  scene.add(ch);
+  return { ch, poses: posesFor(ch) };
+}
+const K = makeRunner("kilat", LANE.k);
+const B = makeRunner("bongkeng", LANE.b);
+const starter = createCharacter2("starter", { expression: "shout" });
+setPose2(starter, "flag");
+starter.position.set(1.75, 0, -1.6);
+starter.rotation.y = -0.5;
+const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), comicMat({ color: 0xffe600 }).clone());
+cloth.material.side = THREE.DoubleSide;
+cloth.position.set(0.28, 0, 0);
+starter.userData.joints.handR.add(cloth);
+scene.add(starter);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
+let ink = null;
+
+function applyQuality() {
+  const Q = QUALITY[quality];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  sun.castShadow = Q.shadow > 0;
+  if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) {
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  if (Q.ink) {
+    ink = ink || new InkRenderer(renderer);
+    ink.resize();
+  }
+  $("q-label").textContent = `KUALITAS: ${Q.label}`;
+  $("rotate").classList.toggle("hidden", !(isTouch && window.innerHeight > window.innerWidth));
+}
+window.addEventListener("resize", applyQuality);
+
+// ---------- state ----------
+const G = {
+  mode: "menu",
+  modeT: 0, // detik sejak mode dimulai (waktu nyata)
+  holding: false,
+  gasHeld: false,
+  falseStarts: 0,
+  count: null,
+  raceT: 0,
+  goReal: 0,
+  timeScale: 1,
+  slowmo: false,
+  finishedReal: null,
+  k: null,
+  b: null,
+  aiRt: 0,
+  tauntDone: false,
+  shake: 0,
+  hype: 0.3,
+  lastSimWall: performance.now(),
+  stepIdx: { k: 0, b: 0 },
+  outcome: null,
+  fps: { frames: 0, t: 0, low: 0, checked: false },
+  leanT: { k: 0, b: 0 },
+};
+
+function resetRace() {
+  G.k = R.createRunner(R.STATS.kilat);
+  G.b = R.createAI(R.STATS.bongkeng, { seed: (Math.random() * 1e9) | 0, skill: R.RIVAL_SKILL });
+  G.raceT = 0;
+  G.timeScale = 1;
+  G.slowmo = false;
+  G.finishedReal = null;
+  G.tauntDone = false;
+  G.stepIdx = { k: 0, b: 0 };
+  G.leanT = { k: 0, b: 0 };
+  G.outcome = null;
+  K.ch.position.set(LANE.k, 0, 0.3);
+  B.ch.position.set(LANE.b, 0, 0.3);
+  setPose2(starter, "flag");
+  document.body.classList.remove("slowmo");
+  $("letterbox").classList.add("hidden");
+}
+resetRace();
+
+// ---------- layar ----------
+const SCREENS = ["menu", "howto", "intro", "result"];
+function showScreen(name) {
+  for (const s of SCREENS) $(s).classList.toggle("hidden", s !== name);
+  $("hud").classList.toggle("hidden", !["set", "count", "race"].includes(G.mode));
+}
+
+function setMode(mode) {
+  G.mode = mode;
+  G.modeT = 0;
+  cutCamera = true;
+  if (mode === "menu") {
+    resetRace();
+    refreshMenu();
+    showScreen("menu");
+  } else if (mode === "howto") showScreen("howto");
+  else if (mode === "intro") {
+    resetRace();
+    buildStatsCompare();
+    showScreen("intro");
+  } else if (mode === "set") {
+    G.holding = false;
+    G.count = null;
+    showScreen(null);
+    callout(isTouch ? "TAHAN!" : "TAHAN SPASI!", "", "jempol kanan · lepas saat TIGA");
+    hint(isTouch ? "Tahan layar kanan untuk siap-siap" : "Tahan SPASI untuk siap-siap");
+    hideShout();
+  } else if (mode === "result") showScreen("result");
+}
+
+function refreshMenu() {
+  $("s-label").textContent = `SUARA: ${soundOn ? "NYALA" : "MATI"}`;
+  $("q-label").textContent = `KUALITAS: ${QUALITY[quality].label}`;
+  $("money").textContent = `DUIT JALANAN: ${money < 0 ? "-" : ""}${Math.abs(money)}RB${money < 0 ? " (UTANG)" : ""}`;
+  $("best").textContent = `REKOR: ${best ? best.toFixed(2).replace(".", ",") + " DTK" : "-"}`;
+}
+
+function buildStatsCompare() {
+  const a = R.STATS.kilat;
+  const b = R.STATS.bongkeng;
+  const rows = [["ledakan", "LEDAKAN"], ["kecepatan", "KECEPATAN"], ["stamina", "STAMINA"], ["reaksi", "REAKSI"], ["teknik", "TEKNIK"], ["mental", "MENTAL"]];
+  // kamera depan: Bongkeng tampil di kiri layar, Kilat di kanan
+  $("stats-cmp").innerHTML = rows.map(([k, l]) => `
+    <span class="n">${b[k]}</span><div class="bar" style="transform:skewX(-20deg) scaleX(-1)"><i style="width:${b[k]}%;background:#2f6fd8"></i></div>
+    <span class="lbl">${l}</span>
+    <div class="bar"><i style="width:${a[k]}%;background:#ff2d1f"></i></div><span class="n">${a[k]}</span>`).join("");
+}
+
+let calloutTimer = null;
+function callout(text, cls = "", sub = "", hold = 0) {
+  const el = $("callout");
+  el.textContent = text;
+  el.className = "anton stroke " + cls;
+  void el.offsetWidth;
+  el.classList.add("pop");
+  $("subcall").textContent = sub;
+  clearTimeout(calloutTimer);
+  if (hold) calloutTimer = setTimeout(() => { el.textContent = ""; $("subcall").textContent = ""; }, hold);
+}
+
+let hintTimer = null;
+function hint(text, ms = 0) {
+  const el = $("hint");
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+  clearTimeout(hintTimer);
+  if (ms) hintTimer = setTimeout(() => el.classList.add("hidden"), ms);
+}
+
+let shoutTimer = null;
+function shout(text, ms = 1600, pos = null) {
+  const el = $("crowd-shout");
+  el.textContent = text;
+  el.classList.remove("hidden");
+  if (pos) Object.assign(el.style, pos);
+  clearTimeout(shoutTimer);
+  shoutTimer = setTimeout(hideShout, ms);
+}
+function hideShout() {
+  $("crowd-shout").classList.add("hidden");
+}
+
+let toastTimer = null;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
+}
+
+function judgePopup(kind) {
+  const el = $("judge");
+  const txt = { perfect: "PAS!", good: "OKE", miss: "MELESET", stumble: "KESANDUNG!", lean: "DORONG!", early: "KECEPETAN!" }[kind] || kind;
+  el.textContent = txt;
+  el.className = "anton stroke " + (kind === "lean" ? "perfect" : kind === "early" ? "stumble" : kind);
+  void el.offsetWidth;
+  el.classList.add("show");
+}
+
+// ---------- hitung mundur & start ----------
+function startCount() {
+  const r = Math.random;
+  const t1 = 0.55;
+  const t2 = t1 + 0.8 + r() * 0.5;
+  const fake = r() < 0.4 ? t2 + 0.45 + r() * 0.4 : null;
+  let go = t2 + 0.85 + r() * 1.2;
+  if (fake && go < fake + 0.55) go = fake + 0.55 + r() * 0.4;
+  G.count = { t1, t2, fake, go, said: 0 };
+  hint("");
+  callout("SIAP...", "", "");
+}
+
+function updateCount() {
+  const C = G.count;
+  if (!C) return;
+  const t = G.modeT;
+  if (C.said < 1 && t >= C.t1) { C.said = 1; callout("SATU...", "", ""); sfx.call("satu"); }
+  if (C.said < 2 && t >= C.t2) { C.said = 2; callout("DUA...", "", ""); sfx.call("dua"); }
+  if (C.fake && C.said < 3 && t >= C.fake) { C.said = 3; shout("TIGAAA!! (bohong)", 900, { right: "10%", top: "28%" }); }
+  if (t >= C.go) go();
+}
+
+function go() {
+  G.mode = "race";
+  G.modeT = 0;
+  G.raceT = 0;
+  G.goReal = performance.now();
+  G.aiRt = R.aiReaction(G.b);
+  callout("TIGA!", "go", "", 700);
+  sfx.call("tiga");
+  sfx.roar();
+  G.shake = 0.35;
+  setPose2(starter, "cheer");
+  cloth.visible = true;
+  showScreen(null);
+  if (!G.holding) launchPlayer(0.5); // (jarang) tidak sedang menahan: anggap telat
+}
+
+function launchPlayer(rt) {
+  if (G.k.started) return;
+  R.launch(G.k, Math.max(0, rt));
+  hint(isTouch ? "Ketuk kanan sesuai lingkaran · tahan kiri = GAS" : "SPASI sesuai lingkaran · tahan SHIFT = GAS", 3500);
+}
+
+function falseStart() {
+  G.falseStarts++;
+  G.count = null;
+  sfx.falseStart();
+  shout("HUUUUU!! CURI START!", 1400, { right: "12%", top: "30%" });
+  G.mode = "falsestart";
+  G.modeT = 0;
+  if (G.falseStarts >= 2) {
+    callout("DISKUALIFIKASI!", "bad", "curi start 2 kali");
+  } else {
+    callout("CURI START!", "bad", `peringatan ${G.falseStarts}/2`);
+  }
+}
+
+// ---------- input ----------
+function rightDown(eventTime) {
+  sfx.unlock();
+  if (G.mode === "set") {
+    G.holding = true;
+    G.mode = "count";
+    G.modeT = 0;
+    startCount();
+  } else if (G.mode === "race") {
+    if (G.k.started) playerTap(eventTime);
+    else G.holding = true;
+  }
+}
+
+function rightUp() {
+  const wasHolding = G.holding;
+  G.holding = false;
+  if (G.mode === "count" && wasHolding) falseStart();
+  else if (G.mode === "race" && wasHolding && !G.k.started) launchPlayer((performance.now() - G.goReal) / 1000);
+}
+
+function playerTap(eventTime = performance.now(), latency = 0) {
+  const k = G.k;
+  if (!k.started || k.time !== null) return;
+  // nilai ketukan pada fase saat sentuhan terjadi, bukan saat frame berikutnya
+  const extra = ((eventTime - G.lastSimWall) / 1000 - latency) * G.timeScale;
+  const c = R.cadence(k);
+  k.phase += c * extra;
+  const res = R.tap(k);
+  k.phase -= c * extra;
+  if (!res) return;
+  judgePopup(res.judge);
+  sfx.judge(res.judge);
+}
+
+function setGas(on) {
+  if (on && !G.gasHeld && G.mode === "race" && G.k.started) sfx.gas();
+  G.gasHeld = on;
+}
+
+function doLean() {
+  if (G.mode !== "race") return;
+  const res = R.lean(G.k);
+  if (!res) return;
+  judgePopup(res === "early" ? "early" : "lean");
+  sfx.judge(res === "perfect" ? "perfect" : "good");
+  G.leanT.k = 0.01;
+}
+
+const touch = $("touch");
+const pointers = new Map();
+touch.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const side = e.clientX < window.innerWidth * 0.4 ? "L" : "R";
+  pointers.set(e.pointerId, { side, y0: e.clientY, t0: performance.now(), swiped: false });
+  try { touch.setPointerCapture(e.pointerId); } catch { /* tidak wajib */ }
+  if (side === "L") setGas(true);
+  else {
+    if (G.mode === "race" && G.k.started) {
+      sfx.unlock();
+      playerTap(performance.now(), e.pointerType === "touch" ? TOUCH_LATENCY : 0);
+    } else rightDown();
+  }
+});
+touch.addEventListener("pointermove", (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p || p.swiped) return;
+  if (p.y0 - e.clientY > 40 && performance.now() - p.t0 < 450) {
+    p.swiped = true;
+    doLean();
+  }
+});
+function pointerEnd(e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  pointers.delete(e.pointerId);
+  if (p.side === "L") setGas([...pointers.values()].some((q) => q.side === "L"));
+  else rightUp();
+}
+touch.addEventListener("pointerup", pointerEnd);
+touch.addEventListener("pointercancel", pointerEnd);
+
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") {
+    e.preventDefault();
+    if (G.mode === "race" && G.k.started) playerTap(performance.now());
+    else rightDown();
+  } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF") setGas(true);
+  else if (e.code === "KeyW" || e.code === "ArrowUp") doLean();
+  else if (e.code === "Enter" || e.code === "Escape") {
+    if (G.mode === "menu") act("race");
+    else if (G.mode === "intro") act("toline");
+    else if (G.mode === "result") act(e.code === "Escape" ? "menu" : "race");
+    else if (G.mode === "howto") act("menu");
+  }
+});
+window.addEventListener("keyup", (e) => {
+  if (e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") rightUp();
+  else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF") setGas(false);
+});
+
+function act(name) {
+  sfx.unlock();
+  sfx.click();
+  if (name === "race") {
+    if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
+    }
+    G.falseStarts = 0;
+    setMode("intro");
+  } else if (name === "toline") setMode("set");
+  else if (name === "howto") setMode("howto");
+  else if (name === "menu") setMode("menu");
+  else if (name === "quality") {
+    quality = Q_ORDER[(Q_ORDER.indexOf(quality) + 1) % Q_ORDER.length];
+    store.save("quality", quality);
+    applyQuality();
+  } else if (name === "sound") {
+    soundOn = !soundOn;
+    sfx.setEnabled(soundOn);
+    store.save("sound", soundOn);
+    refreshMenu();
+  }
+}
+document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act)));
+
+// ---------- hasil ----------
+function finishRace(dq = false) {
+  const k = G.k;
+  const b = G.b;
+  const win = !dq && k.time !== null && (b.time === null || k.time < b.time);
+  G.outcome = dq ? "dq" : win ? "win" : "lose";
+  money += win ? BET : -BET;
+  store.save("money", money);
+  if (!dq && k.time && (!best || k.time < best)) {
+    best = k.time;
+    store.save("best", best);
+  }
+  const f = (x) => x.toFixed(2).replace(".", ",");
+  const total = k.counts.perfect + k.counts.good + k.counts.miss;
+  const rows = dq
+    ? [["STATUS", "CURI START 2X"], ["DUIT JALANAN", `-${BET}RB`, true]]
+    : [
+      ["WAKTU", `${f(k.time)} DTK`],
+      ["BONGKENG", `${f(b.time)} DTK`],
+      ["SELISIH", `${f(Math.abs(k.time - b.time))} DTK`],
+      ["REAKSI START", `${Math.round(k.reaction * 1000)} MS`],
+      ["RITME PAS", `${k.counts.perfect}/${total} · COMBO ${k.bestCombo}`],
+      ["DUIT JALANAN", `${win ? "+" : "-"}${BET}RB`, true],
+    ];
+  $("res-rows").innerHTML = rows.map(([a, v, hl], i) => `<div class="slab${hl ? " hl" : ""}" style="margin-left:${i * 8}px"><span><span class="k">${a}</span><span class="v">${v}</span></span></div>`).join("");
+  $("res-title").textContent = dq ? "DISKUALIFIKASI!" : win ? "MENANG!" : "KALAH!";
+  $("res-title").style.fontSize = dq ? "clamp(40px, 13vh, 64px)" : "";
+  $("result").classList.toggle("lose", !win);
+  const msg = $("res-msg");
+  msg.classList.remove("hidden");
+  msg.innerHTML = dq
+    ? `<b>PAK RW</b>"Curi start mulu. Pulang sana, udah malem!"`
+    : win
+      ? `<b>PESAN · BANG JARO (BANDAR)</b>"Lumayan juga lu. Besok malem gua ada tawaran. Duitnya gede, asal lu mau ngalah..."`
+      : `<b>BONGKENG</b>"Balik latihan dulu sana, bocah. Gang Kenari bukan buat anak kemarin sore."`;
+  if (win) sfx.win();
+  else sfx.lose();
+  setMode("result");
+}
+
+// ---------- kamera ----------
+let cutCamera = true;
+const camPos = new THREE.Vector3();
+const camLook = new THREE.Vector3();
+const tPos = new THREE.Vector3();
+const tLook = new THREE.Vector3();
+let tFov = 50;
+
+function cameraTarget(time) {
+  const k = G.k;
+  const kz = -k.pos;
+  switch (G.mode) {
+    case "menu":
+    case "howto":
+      tPos.set(-0.25 + Math.sin(time * 0.2) * 0.15, 1.3 + Math.sin(time * 0.13) * 0.05, -2.7);
+      tLook.set(0.15, 1.1, 0.3);
+      tFov = 40;
+      break;
+    case "intro":
+      tPos.set(0.05, 1.42, -3.4 + Math.sin(time * 0.3) * 0.08);
+      tLook.set(0.02, 1.25, 0.3);
+      tFov = 40;
+      break;
+    case "set":
+    case "count":
+    case "falsestart":
+      tPos.set(-0.1, 1.35, 4.1 - Math.min(G.modeT, 4) * 0.12);
+      tLook.set(0.2, 1.1, -14);
+      tFov = 50;
+      break;
+    case "race":
+      if (G.slowmo) {
+        // kamera samping menggeser mengikuti pelari, berhenti di garis finis
+        const lead = Math.max(k.pos, G.b.pos);
+        const z = -Math.min(100.6, lead + 0.4);
+        tPos.set(6.6, 0.85, z + 0.3);
+        tLook.set(-0.1, 1.05, z);
+        tFov = 30;
+      } else {
+        const sn = k.v / k.p.vmax;
+        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05, kz + 2.25);
+        tLook.set(LANE.k + 0.3, 1.1, kz - 6);
+        tFov = 54 + sn * 9;
+      }
+      break;
+    case "result":
+      // Kilat di sisi kiri layar (kamera menghadap +Z, jadi +X = kiri layar)
+      tPos.set(LANE.k - 0.9, 1.3, kz - 3.6);
+      tLook.set(LANE.k - 1.5, 1.05, kz);
+      tFov = 34;
+      break;
+  }
+}
+
+function updateCamera(dt, time) {
+  cameraTarget(time);
+  if (cutCamera) {
+    camPos.copy(tPos);
+    camLook.copy(tLook);
+    camera.fov = tFov;
+    cutCamera = false;
+  } else {
+    const a = G.mode === "race" && !G.slowmo ? 1 - Math.exp(-dt * 10) : 1 - Math.exp(-dt * 3);
+    camPos.lerp(tPos, a);
+    camLook.lerp(tLook, a);
+    if (G.mode === "race" && !G.slowmo) {
+      // sumbu lari dikunci supaya pelari tidak tertinggal kamera
+      camPos.z = tPos.z;
+      camLook.z = tLook.z;
+    }
+    camera.fov += (tFov - camera.fov) * a;
+  }
+  camera.position.copy(camPos);
+  if (G.shake > 0) {
+    camera.position.x += (Math.random() - 0.5) * G.shake * 0.25;
+    camera.position.y += (Math.random() - 0.5) * G.shake * 0.25;
+    G.shake = Math.max(0, G.shake - dt * 1.2);
+  }
+  camera.lookAt(camLook);
+  camera.updateProjectionMatrix();
+}
+
+// ---------- HUD ----------
+const stamEls = [];
+for (let i = 0; i < 10; i++) {
+  const s = document.createElement("i");
+  $("stamina").appendChild(s);
+  stamEls.push(s);
+}
+
+function updateHud() {
+  const k = G.k;
+  const b = G.b;
+  $("dist").firstChild.nodeValue = String(Math.min(100, Math.floor(k.pos)));
+  $("prog-fill").style.width = `${Math.min(100, k.pos)}%`;
+  $("mk-k").style.left = `${Math.min(100, k.pos)}%`;
+  $("mk-b").style.left = `${Math.min(100, b.pos)}%`;
+  $("speed-v").textContent = (k.v * 3.6).toFixed(1).replace(".", ",");
+  const gap = b.pos - k.pos;
+  const d = $("delta");
+  if (k.started && Math.abs(gap) > 0.05) {
+    const secs = Math.abs(gap) / Math.max(k.v, 1);
+    d.textContent = `${gap > 0 ? "TERTINGGAL" : "UNGGUL"} ${secs.toFixed(2).replace(".", ",")} DTK`;
+    d.classList.toggle("ahead", gap < 0);
+  } else d.textContent = "";
+  const segs = Math.ceil(k.stamina * 10);
+  stamEls.forEach((s, i) => { s.className = i < segs ? (k.stamina < 0.25 ? "low" : "on") : ""; });
+  const gb = $("gas-btn");
+  gb.classList.toggle("on", G.gasHeld && k.stamina > 0.02 && k.started);
+  gb.classList.toggle("empty", k.stamina <= 0.02);
+  $("hype-fill").style.width = `${Math.round(G.hype * 100)}%`;
+  const ap = $("ring-approach");
+  if (k.started && k.time === null) {
+    const frac = k.phase - Math.floor(k.phase);
+    const s = 1 + (1 - frac) * 1.5;
+    ap.style.transform = `scale(${s})`;
+    ap.style.opacity = String(Math.min(1, 0.35 + frac));
+  } else ap.style.opacity = "0";
+  $("ring-target").classList.toggle("taunt", k.taunt > 0);
+  $("combo").textContent = k.combo >= 3 ? `RITME x${k.combo}` : "";
+}
+
+// ---------- loop ----------
+const SUB = 1 / 120;
+function simulate(dtSim) {
+  const k = G.k;
+  const b = G.b;
+  let remaining = dtSim;
+  while (remaining > 1e-6) {
+    const h = Math.min(SUB, remaining);
+    remaining -= h;
+    G.raceT += h;
+    if (!b.started && G.raceT >= G.aiRt) R.launch(b, G.aiRt);
+    k.gas = G.gasHeld;
+    for (const ev of R.step(k, h, G.raceT)) {
+      if (ev.type === "auto-miss" && k.pos > 1) judgePopup("miss");
+      if (ev.type === "finish") onFinish("k");
+    }
+    for (const ev of R.stepAI(b, h, G.raceT)) if (ev.type === "finish") onFinish("b");
+  }
+  // otomatis start kalau pemain terlalu lama menahan setelah TIGA
+  if (!k.started && G.raceT > 1.5) launchPlayer(1.5);
+}
+
+function onFinish(who) {
+  if (who === "k") {
+    sfx.roar();
+    G.shake = 0.25;
+  }
+  if (G.k.time !== null && G.b.time !== null && G.finishedReal === null) G.finishedReal = 0;
+}
+
+function update(dt, time, render = true) {
+  G.modeT += dt;
+  HATCH.uTime.value = time;
+  const k = G.k;
+  const b = G.b;
+
+  if (G.mode === "count") updateCount();
+  if (G.mode === "falsestart" && G.modeT > 1.5) {
+    if (G.falseStarts >= 2) finishRace(true);
+    else setMode("set");
+  }
+
+  if (G.mode === "race") {
+    if (!G.slowmo && Math.max(k.pos, b.pos) >= 93 && (k.time === null || b.time === null)) {
+      G.slowmo = true;
+      G.timeScale = 0.33;
+      cutCamera = true;
+      document.body.classList.add("slowmo");
+      $("letterbox").classList.remove("hidden");
+      if (k.time === null && !k.leanState) callout("DORONG DADA!", "", isTouch ? "usap ke atas!" : "tekan W / ↑", 1800);
+    }
+    if (!G.tauntDone && k.pos > 42) {
+      G.tauntDone = true;
+      k.taunt = 2.2;
+      shout("LAMBAT LU, KILAT!!", 2000, { right: "12%", top: "26%" });
+    }
+    simulate(dt * G.timeScale);
+    G.lastSimWall = performance.now();
+    if (G.finishedReal !== null) {
+      G.finishedReal += dt;
+      if (G.finishedReal > 0.9) G.timeScale = Math.min(1, G.timeScale + dt * 1.5);
+      if (G.finishedReal > 2.0) finishRace(false);
+    }
+    // langkah kaki
+    for (const [key, r, loud] of [["k", k, 1], ["b", b, 0.55]]) {
+      const si = Math.floor(r.phase * 2);
+      if (r.started && si > G.stepIdx[key] && r.v > 1) sfx.step(loud * Math.min(1, r.v / 6));
+      G.stepIdx[key] = si;
+    }
+    // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
+    const F = G.fps;
+    if (!F.checked && G.raceT > 0.5) {
+      F.frames++;
+      F.t += dt;
+      if (F.t > 3) {
+        F.checked = true;
+        if (F.frames / F.t < 24 && quality !== "rendah") {
+          quality = Q_ORDER[Q_ORDER.indexOf(quality) + 1];
+          store.save("quality", quality);
+          applyQuality();
+          toast(`HP terasa berat: kualitas diturunkan ke ${QUALITY[quality].label}`);
+        }
+      }
+    }
+  }
+
+  // hype penonton
+  let hype = 0.3;
+  if (G.mode === "count" || G.mode === "set") hype = 0.45;
+  if (G.mode === "falsestart") hype = 0.9;
+  if (G.mode === "race") hype = Math.min(1, 0.55 + Math.min(0.3, k.combo * 0.025) + (G.slowmo ? 0.35 : 0));
+  if (G.mode === "result") hype = G.outcome === "win" ? 1 : 0.5;
+  G.hype += (hype - G.hype) * Math.min(1, dt * 3);
+  HATCH.uCrowdHype.value = G.hype;
+  sfx.crowdLevel(G.mode === "menu" || G.mode === "howto" ? 0.2 : G.hype);
+
+  // posisi & animasi pelari
+  K.ch.position.z = 0.3 - k.pos;
+  B.ch.position.z = 0.3 - b.pos;
+  animateRunner(K, k, "k", dt, time);
+  animateRunner(B, b, "b", dt, time);
+
+  // cahaya mengikuti pelari
+  const mid = -(k.pos + b.pos) / 2;
+  if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
+  else if (G.mode === "intro" || G.mode === "result") heroKey.position.set(0.2, 2.0, mid - 2.5);
+  else heroKey.position.set(-2, 2.2, mid + 2.5);
+  heroRim.position.set(4, 3, mid - 6);
+  heroRim.target.position.set(0, 1, mid);
+  sun.position.set(-6, 10, mid + 8);
+  sun.target.position.set(0, 0, mid);
+
+  updateCamera(dt, time);
+  if (["set", "count", "race", "falsestart"].includes(G.mode)) updateHud();
+  if (render) draw();
+}
+
+function animateRunner(R_, r, key, dt, time) {
+  const sn = r.v / r.p.vmax;
+  let state = "ready";
+  if (G.mode === "result") state = (key === "k") === (G.outcome === "win") ? "win" : "lose";
+  else if (r.started) {
+    if (r.leanState && r.time === null) state = "lean";
+    else if (r.leanState && r.time !== null && r.pos - r.leanAt < 2.5) state = "lean";
+    else state = r.time === null ? "run" : "cool";
+  }
+  const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
+  animate(R_.ch, { state, phase: r.phase, speedN: Math.min(1, sn), blend, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+}
+
+function draw() {
+  updateGlowPoints(camera, renderer.getDrawingBufferSize(tmpV2).y);
+  if (QUALITY[quality].ink && ink) ink.render(scene, camera);
+  else renderer.render(scene, camera);
+}
+const tmpV2 = new THREE.Vector2();
+
+let last = performance.now();
+let clock = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  clock += dt;
+  update(dt, clock);
+  requestAnimationFrame(frame);
+}
+
+applyQuality();
+refreshMenu();
+setMode(params.get("mode") === "race" ? "intro" : "menu");
+// ?manual=1 (untuk pengujian otomatis): tidak ada loop otomatis, waktu dimajukan lewat __nyeker.step()
+if (!params.has("manual")) requestAnimationFrame(frame);
+else draw();
+
+// ---------- hook pengujian otomatis (?debug=1) ----------
+if (DEBUG) {
+  window.__nyeker = {
+    G,
+    act,
+    rightDown,
+    rightUp,
+    setGas,
+    doLean,
+    tap: () => playerTap(G.lastSimWall),
+    // majukan waktu game tanpa menggambar (untuk pengujian), lalu gambar sekali
+    step(seconds, fps = 60, opts = {}) {
+      for (let i = 0; i < seconds * fps; i++) {
+        clock += 1 / fps;
+        if (opts.autoTap && G.mode === "race" && G.k.started && G.k.time === null) {
+          const k = G.k;
+          const n = Math.round(k.phase);
+          if (n > k.judged && Math.abs(k.phase - n) * 1 < 0.06) R.tap(k);
+        }
+        update(1 / fps, clock, false);
+        G.lastSimWall = performance.now();
+      }
+      if (opts.draw !== false) draw();
+    },
+  };
+}

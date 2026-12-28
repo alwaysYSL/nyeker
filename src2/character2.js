@@ -311,6 +311,7 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     band.rotation.x = -0.2;
     head.add(band);
     // ekor ikat kepala berkibar (dua segmen)
+    J.tails = [];
     for (const [dx, a] of [[-0.03, 0.25], [0.03, -0.15]]) {
       const t1 = g();
       t1.position.set(dx, HR * 0.86, HR * 0.95);
@@ -326,6 +327,7 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
       const s2 = mesh(new THREE.BoxGeometry(0.045, 0.012, 0.14), O.band, { t: 0.004 });
       s2.position.z = 0.07;
       t2.add(s2);
+      J.tails.push({ t1, t2, a });
     }
     J.bandTail = head;
   }
@@ -456,6 +458,11 @@ function mirror(P) {
   return out;
 }
 POSES2.sprint2 = mirror(POSES2.sprint);
+POSES2.tired = {
+  rootY: -0.05, spine: [-0.75, 0, 0], chest: [-0.2, 0, 0], neck: [0.35, 0, 0],
+  hipL: [0.45, 0, 0.12], kneeL: [-0.55, 0, 0], hipR: [0.35, 0, -0.12], kneeR: [-0.45, 0, 0],
+  shoulderL: [0.55, 0, 0.1], elbowL: [0.25, 0, 0], shoulderR: [0.5, 0, -0.1], elbowR: [0.25, 0, 0],
+};
 POSES2.flag = { spine: [0.05, 0, 0], neck: [0.1, -0.3, 0], shoulderR: [0.1, 0, 2.6], elbowR: [0.3, 0, 0.3], shoulderL: [0.3, 0, -0.25], elbowL: [1.2, 0, 0] };
 POSES2.cheer = { spine: [0.08, 0, 0], neck: [0.3, 0, 0], shoulderL: [0.2, 0, -2.4], shoulderR: [0.2, 0, 2.4], elbowL: [0.6, 0, -0.3], elbowR: [0.6, 0, 0.3], hipL: [0.1, 0, 0.1] };
 

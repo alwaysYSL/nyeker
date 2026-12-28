@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildArena, glow, ROAD_W } from "./scene.js";
+import { buildArena, glow, ROAD_W, updateGlowPoints } from "./scene.js";
 import { createCharacter, setPose, toon } from "./character.js";
 import { comicify, InkRenderer, HATCH } from "../src2/comic.js";
 import { createCharacter2, setPose2 } from "../src2/character2.js";
@@ -373,6 +373,7 @@ const COMIC_SETUP = {
 // tekstur nomor punggung & spanduk memakai font Anton, jadi muat font dulu
 await Promise.all([document.fonts.load("64px Anton"), document.fonts.load("20px Marker")]);
 const { scene, cam } = SHOTS[shot]();
+if (cam.isPerspectiveCamera) updateGlowPoints(cam, renderer.getDrawingBufferSize(new THREE.Vector2()).y);
 let draw = () => renderer.render(scene, cam);
 if (COMIC) {
   const cfg = COMIC_SETUP[shot] || { ink: [1.5, 50] };
