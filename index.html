@@ -55,8 +55,7 @@
   <nav class="menu-list">
     <button data-act="race" class="slab anton sel"><span>BALAP! · LAWAN BONGKENG</span></button>
     <button data-act="howto" class="slab anton"><span>CARA MAIN</span></button>
-    <button data-act="quality" class="slab anton"><span id="q-label">KUALITAS: SEDANG</span></button>
-    <button data-act="sound" class="slab anton"><span id="s-label">SUARA: NYALA</span></button>
+    <button data-act="settings" class="slab anton"><span>PENGATURAN</span></button>
   </nav>
   <div class="menu-info">
     <span class="tag">PROTOTIPE 0.1</span>
@@ -69,11 +68,43 @@
 <section id="howto" class="screen dim hidden">
   <div class="howto-grid">
     <div class="how"><b class="anton">1 · START</b><p><u>Tahan</u> jempol di layar <b>kanan</b>. <u>Lepas</u> saat "TIGA!". Awas teriakan "tiga" palsu dari penonton lawan. Curi start 2x = diskualifikasi.</p><i>Keyboard: tahan & lepas SPASI</i></div>
-    <div class="how"><b class="anton">2 · RITME</b><p><u>Ketuk</u> layar <b>kanan</b> saat lingkaran luar mengecil pas di cincin biru. Bukan diketuk secepatnya: kebanyakan ngetuk bikin <u>kesandung</u>.</p><i>Keyboard: SPASI</i></div>
+    <div class="how"><b class="anton">2 · RITME</b><p><u>Ketuk</u> layar <b>kanan</b> tiap <u>dentuman musik</u>, saat kaki kanan Kilat menapak di cincin biru. Ikuti iramanya: makin rapi, cincinnya makin pudar. Kebanyakan ngetuk bikin <u>kesandung</u>.</p><i>Keyboard: SPASI · terasa telat? Pengaturan → Kalibrasi</i></div>
     <div class="how"><b class="anton">3 · GAS</b><p><u>Tahan</u> layar <b>kiri</b> untuk ledakan tenaga. Stamina cepat habis, jadi pakai di akhir. Stamina habis = melambat.</p><i>Keyboard: tahan SHIFT</i></div>
     <div class="how"><b class="anton">4 · DORONG DADA</b><p><u>Usap ke atas</u> 0,3–2,4 meter sebelum garis finis. Terlalu awal malah melambat.</p><i>Keyboard: W / ↑</i></div>
   </div>
   <button class="slab anton back" data-act="menu"><span>MENGERTI ▶</span></button>
+</section>
+
+<!-- Pengaturan -->
+<section id="settings" class="screen dim hidden">
+  <div class="anton stroke set-title">PENGATURAN</div>
+  <nav class="set-list">
+    <button data-act="quality" class="slab anton"><span id="q-label">KUALITAS: SEDANG</span></button>
+    <button data-act="sound" class="slab anton"><span id="s-label">SUARA: NYALA</span></button>
+    <button data-act="music" class="slab anton"><span id="m-label">MUSIK: NYALA</span></button>
+    <button data-act="vibrate" class="slab anton"><span id="v-label">GETAR: NYALA</span></button>
+    <button data-act="calib" class="slab anton"><span id="c-label">KALIBRASI RITME: BELUM</span></button>
+  </nav>
+  <p class="set-note">Kalibrasi: kalau ketukan sering dinilai telat/kecepetan padahal terasa pas
+    (misalnya pakai earphone Bluetooth), ukur jeda HP-mu di sini.</p>
+  <button class="slab anton back" data-act="menu"><span>KEMBALI ▶</span></button>
+</section>
+
+<!-- Kalibrasi ritme -->
+<section id="calib" class="screen dim hidden">
+  <div class="calib-box">
+    <div class="anton stroke set-title">KALIBRASI RITME</div>
+    <p>Dengarkan dentumannya, lalu <u>ketuk layar di mana saja</u> tepat bersamaan.
+      Pakai telinga, jangan lihat layar. 2 ketukan pemanasan + 12 ketukan.</p>
+    <div id="calib-pulse" class="calib-pulse"></div>
+    <div id="calib-count" class="anton">0 / 12</div>
+    <div id="calib-res" class="anton"></div>
+  </div>
+  <div class="calib-btns">
+    <button data-act="calib-retry" class="slab anton"><span>ULANGI</span></button>
+    <button id="calib-save" data-act="calib-save" class="slab anton red hidden"><span>SIMPAN</span></button>
+    <button data-act="settings" class="slab anton dark"><span>BATAL</span></button>
+  </div>
 </section>
 
 <!-- Perkenalan lawan -->

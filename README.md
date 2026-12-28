@@ -27,7 +27,7 @@ Cuplikan layar ada di `docs/prototipe/` (`game-1-menu.png` sampai `game-7-result
 | Aksi | Layar sentuh | Keyboard |
 |---|---|---|
 | Start | Tahan layar kanan, lepas saat "TIGA!" (awas "tiga" palsu dari penonton; curi start 2x = diskualifikasi) | Tahan lalu lepas SPASI |
-| Ritme | Ketuk layar kanan saat lingkaran luar pas di cincin biru. Mengetuk asal bikin kesandung | SPASI (atau J/K) |
+| Ritme | Ketuk layar kanan tiap dentuman kick, saat kaki kanan Kilat menapak di cincin biru di aspal. Mengetuk asal bikin kesandung | SPASI (atau J/K) |
 | GAS | Tahan layar kiri. Lebih cepat 10%, tapi stamina terkuras | Tahan SHIFT (atau F) |
 | Dorong dada | Usap ke atas 0,3–2,4 m sebelum garis finis | W / ↑ |
 | Lanjut / kembali | Tombol di layar | Enter / Esc |
@@ -36,11 +36,57 @@ Stats (Ledakan, Kecepatan, Stamina, Reaksi, Teknik, Mental) menentukan batas
 kemampuan; skill pemain menentukan seberapa dekat ke batas itu. Di 42 m Bongkeng
 mengejek, dan jendela ritme mengecil tergantung Mental.
 
+### Aba-aba ritme
+
+Supaya mata tetap di pelari, ketukan ditunjukkan dengan tiga cara sekaligus:
+
+- **Di kaki:** cincin di aspal tepat di depan kaki kanan Kilat mengecil ke cincin biru saat
+  kaki menapak, lalu meletup kuning (PAS), putih (OKE), atau merah (meleset).
+- **Musik:** tempo musik balapan = irama langkah Kilat. Kick jatuh di setiap ketukan,
+  hi-hat di setengah ketukan (kaki kiri). Makin cepat lari, makin cepat musiknya; saat
+  slow-mo musiknya ikut melambat.
+- **Getar:** HP Android bergetar singkat di setiap ketukan (bisa dimatikan).
+
+Setelah 4 ketukan rapi berturut-turut, cincin di kaki dan lingkaran HUD memudar pelan-pelan
+(sampai 12% di combo 8). Sekali meleset, cincinnya muncul penuh lagi.
+
+**Kalibrasi** (Pengaturan → Kalibrasi ritme): pemain mengetuk mengikuti dentuman 120 BPM,
+2 ketukan pemanasan + 12 ketukan. Median selisihnya disimpan sebagai jeda HP itu
+(speaker/earphone Bluetooth + layar sentuh) dan dikurangkan dari setiap ketukan saat balapan.
+Tanpa kalibrasi dipakai 20 ms (+20 ms untuk layar sentuh). Waktu keluaran suara dipetakan ke
+jam game lewat `AudioContext.getOutputTimestamp()`, jadi jeda speaker yang dilaporkan
+browser sudah ikut dihitung.
+
+### Musik dari persamaan (`game/music.js`)
+
+Tidak ada sampel audio. Semua bunyi dihitung dari rumus lewat Web Audio:
+
+| Bagian | Rumus |
+|---|---|
+| Tangga nada pelog | nada(n) = f0 · 2^((P[n mod 5] + 12·⌊n/5⌋)/12), P = [0, 1, 3, 7, 8] dari A |
+| Akor (4 birama) | akar A, F, C, E |
+| Kick | f(t) = 45 + 120·e^(−t/0.035) Hz, a(t) = e^(−t/0.09) |
+| Kendang "dut" | f(t) = 150 − 58·e^(−t/0.05) (nada naik khas dangdut) |
+| Kendang "tak" | f(t) = 380 + 180·e^(−t/0.02) |
+| Bonang (FM) | y = sin(2πft + I·e^(−t/0.12)·sin(2π·3,5f·t)) · e^(−t/0.35) |
+| Bass | gergaji + sinus, filter fc(t) = 140 + 500b + 2200b·e^(−t/0.08) |
+| Melodi | n(k) = round(2 + 2,6·sin(2πk/64) + 1,8·sin(2πk/24 + 0,7)) + akar akor |
+| Pola melodi | langkah k berbunyi kalau (3k mod 8) < 3 → pola 3-3-2 |
+
+Adegan musik: menu (100 BPM, santai), tegang menjelang start (dengung + detak jantung),
+balapan (lapisan bertambah di 15/35/70 m: kendang, bonang, tepuk + hi-hat rapat; GAS membuka
+filter), hasil (jingle menang/kalah lalu groove pelan), kalibrasi (kick 120 BPM).
+Bass dan melodi "menunduk" sesaat tiap kick (sidechain) supaya ketukan selalu jelas.
+
 ### Pengaturan
 
 - **Kualitas** (tinggi/sedang/rendah) di menu. Turun otomatis kalau FPS di bawah 24.
-- **Suara** di menu. Semua suara disintesis (Web Audio), teriakan memakai TTS
-  bahasa Indonesia kalau tersedia di perangkat.
+- Menu **Pengaturan**: kualitas, suara (efek), musik, getar, kalibrasi ritme.
+- **Kualitas** (tinggi/sedang/rendah) turun otomatis kalau FPS di bawah 24.
+- Semua suara disintesis (Web Audio), aba-aba memakai TTS bahasa Indonesia kalau ada.
+  Semua bunyi lewat limiter, jadi tidak pecah/kresek saat banyak bunyi menumpuk.
+  Riuh penonton dibuat dari noise yang disaring formant vokal dan dimodulasi pada laju
+  suku kata (3-6 Hz), sehingga terdengar seperti orang, bukan desis statis.
 - Duit jalanan (awal 500rb) dan rekor waktu tersimpan di `localStorage` (`nyeker.*`).
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
@@ -77,7 +123,7 @@ mewakili HP): draw call 664 → 67, segitiga 1,10 juta → 0,38 juta, waktu fram
 ### Tes dan balance
 
 ```bash
-npm test           # 7 tes simulasi balapan (node --test)
+npm test           # 11 tes: simulasi balapan + rumus musik (node --test)
 npm run balance    # peluang menang vs Bongkeng per tingkat akurasi ritme
 ```
 
@@ -140,9 +186,10 @@ Ukuran layar acuan 844 x 390 (HP landscape).
 game/main.js        prototipe: alur layar, input, kamera, HUD, simpan data
 game/race.js        simulasi balapan murni (stats, ritme, GAS, dorong dada, AI lawan)
 game/anim.js        animasi lari prosedural (siklus langkah, condong, kibaran ikat kepala)
-game/audio.js       efek suara sintetis dan teriakan
+game/audio.js       inti audio (limiter, bus), efek suara, riuh penonton, sorakan
+game/music.js       musik dari persamaan, tempo ikut langkah Kilat
 game/style.css      UI game
-tests/              tes simulasi balapan
+tests/              tes simulasi balapan dan rumus musik
 scripts/balance.mjs cek peluang menang per tingkat skill
 src/main.js         adegan & UI alternatif 1 (+ mode ?style=comic)
 src/scene.js        arena gang malam/siang: jalan, rumah, tiang listrik, penonton, lampu
