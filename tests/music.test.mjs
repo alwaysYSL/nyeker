@@ -2,11 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TRACKS, beatLen, loopPoints, bufferTimeOfBeat, countdownBeats } from "../game/music.js";
-import { BPM } from "../game/race.js";
-
-test("lagu balapan memakai tempo yang sama dengan ketukan langkah di simulasi", () => {
-  assert.equal(TRACKS.balapan.bpm, BPM);
-});
 
 test("titik loop pas di batas birama dan ketukan berulang mengikuti loop", () => {
   for (const t of Object.values(TRACKS)) {

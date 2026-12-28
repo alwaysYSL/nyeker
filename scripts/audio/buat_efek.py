@@ -17,9 +17,6 @@ rng = np.random.default_rng(7)
 def bandnoise(n, lo, hi):
     X = np.fft.rfft(rng.standard_normal(n)); f = np.fft.rfftfreq(n, 1 / SR); X[(f < lo) | (f > hi)] = 0; return np.fft.irfft(X, n)
 t = np.arange(int(0.12 * SR)) / SR
-# ketukan pemandu: rimshot pendek (nada 1,9 kHz + noise 2-6 kHz), meluruh 25 ms
-tik = 0.6 * np.sin(2 * np.pi * 1900 * t) * np.exp(-t / 0.018) + 0.5 * bandnoise(len(t), 2000, 6000) * np.exp(-t / 0.008)
-write_wav("out/tik.wav", fade(norm(tik, 0.6), 0.001, 0.03))
 # langkah kaki telanjang: tepukan kulit + debam rendah
 t2 = np.arange(int(0.14 * SR)) / SR
 slap = 0.8 * bandnoise(len(t2), 800, 3500) * np.exp(-t2 / 0.012) + 0.6 * np.sin(2 * np.pi * (70 + 60 * np.exp(-t2 / 0.02)) * t2) * np.exp(-t2 / 0.05)

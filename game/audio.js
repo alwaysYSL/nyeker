@@ -10,7 +10,6 @@
 import { TRACKS, beatLen, bufferTimeOfBeat, loopPoints } from "./music.js";
 
 const SOUNDS = {
-  tik: "audio/tik.wav", // ketukan pemandu
   langkah: "audio/langkah.wav",
   oke: "audio/oke.wav",
   pas: "audio/pas.wav",
@@ -209,9 +208,6 @@ export const sfx = {
   // Jadwalkan bunyi pada waktu context tertentu (null = sekarang). Mengembalikan node (bisa di-stop).
   at(name, when, opts = {}) {
     return play(name, { ...opts, when: when ?? 0 });
-  },
-  tick(when, gain) {
-    return play("tik", { when, gain });
   },
   // riuh penonton: satu loop rekaman, volume mengikuti semangat penonton (0..1)
   crowdLevel(level) {
