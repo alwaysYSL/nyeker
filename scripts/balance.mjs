@@ -3,7 +3,7 @@
 import { STATS, createRunner, createAI, rng, simulatePlayer, runRace } from "../game/race.js";
 
 const N = 300;
-const skill = Number(process.argv[2] || 0.88);
+const skill = Number(process.argv[2] || 0.84);
 for (const acc of [0.02, 0.04, 0.06, 0.08, 0.1, 0.14, 0.25]) {
   let wins = 0, tp = 0, ta = 0;
   for (let s = 1; s <= N; s++) {

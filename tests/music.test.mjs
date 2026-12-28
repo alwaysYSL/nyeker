@@ -1,32 +1,40 @@
-// Tes rumus musik (tanpa Web Audio): tangga nada, melodi, pola ritme, lapisan.
+// Tes hitungan ketukan lagu & jadwal hitung mundur (tanpa Web Audio).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { noteHz, melody, melodyHit, raceLevel, PELOG, ROOTS } from "../game/music.js";
+import { TRACKS, beatLen, loopPoints, bufferTimeOfBeat, countdownBeats } from "../game/music.js";
+import { BPM } from "../game/race.js";
 
-test("nada pelog: n=0 = A, naik satu oktaf tiap 5 nada, semua nada di tangga pelog", () => {
-  assert.equal(noteHz(0, 220), 220);
-  assert.ok(Math.abs(noteHz(5, 220) - 440) < 1e-9);
-  assert.ok(Math.abs(noteHz(-5, 220) - 110) < 1e-9);
-  for (let n = -10; n <= 15; n++) {
-    const semis = Math.round(12 * Math.log2(noteHz(n, 220) / 220));
-    assert.ok(PELOG.includes(((semis % 12) + 12) % 12), `n=${n} keluar tangga nada`);
+test("lagu balapan memakai tempo yang sama dengan ketukan langkah di simulasi", () => {
+  assert.equal(TRACKS.balapan.bpm, BPM);
+});
+
+test("titik loop pas di batas birama dan ketukan berulang mengikuti loop", () => {
+  for (const t of Object.values(TRACKS)) {
+    const { start, end } = loopPoints(t);
+    assert.equal(t.loopBeats % 4, 0);
+    assert.ok(Math.abs(end - start - t.loopBeats * beatLen(t)) < 1e-9);
+    assert.ok(Math.abs(bufferTimeOfBeat(t, 0) - start) < 1e-9);
+    assert.ok(Math.abs(bufferTimeOfBeat(t, t.loopBeats + 3) - bufferTimeOfBeat(t, 3)) < 1e-9);
+    assert.ok(bufferTimeOfBeat(t, -1) > start);
   }
 });
 
-test("melodi dari persamaan tetap di rentang wajar dan tidak monoton", () => {
-  const ns = [];
-  for (let k = 0; k < 192; k++) ns.push(melody(k));
-  assert.ok(Math.min(...ns) >= -3 && Math.max(...ns) <= 7, `rentang ${Math.min(...ns)}..${Math.max(...ns)}`);
-  assert.ok(new Set(ns).size >= 6, "melodi terlalu sedikit variasi");
-});
-
-test("pola melodi 3-3-2: tiga not per 8 langkah, di langkah 0, 3, 6", () => {
-  const hits = [];
-  for (let k = 0; k < 8; k++) if (melodyHit(k)) hits.push(k);
-  assert.deepEqual(hits, [0, 3, 6]);
-});
-
-test("lapisan musik balapan bertambah sesuai jarak", () => {
-  assert.deepEqual([0, 14, 15, 34, 35, 69, 70, 99].map(raceLevel), [0, 0, 1, 1, 2, 2, 3, 3]);
-  assert.equal(ROOTS.length, 4);
+test("hitung mundur jatuh di ketukan: SATU di awal birama, TIGA 4-7 ketukan setelahnya", () => {
+  let fakes = 0;
+  for (let i = 0; i < 400; i++) {
+    let s = i * 7919;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const now = (i % 37) + 0.3;
+    const c = countdownBeats(now, rnd);
+    assert.equal(c.satu % 4, 0);
+    assert.ok(c.satu >= now + 1.5, "SATU terlalu mepet");
+    assert.equal(c.dua, c.satu + 2);
+    assert.ok(c.go - c.satu >= 4 && c.go - c.satu <= 7);
+    if (c.fake !== null) {
+      fakes++;
+      assert.equal(c.fake, c.go - 1);
+      assert.ok(c.fake > c.dua);
+    }
+  }
+  assert.ok(fakes > 40 && fakes < 250, `tiga palsu ${fakes}`);
 });
