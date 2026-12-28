@@ -220,9 +220,9 @@ export function prepareMRT(root) {
   root.traverse((o) => {
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     if (!mats.length) return;
-    const skip = o.isSprite || o.isPoints || o.isLine || o.userData.outline || mats[0].side === THREE.BackSide;
+    const skip = o.isSprite || o.isPoints || o.isLine || o.userData.outline || o.userData.noInk || mats[0].side === THREE.BackSide;
     // cangkang digambar setelah benda padat supaya normal di belakangnya sudah tertulis
-    if (skip && o.isMesh) o.renderOrder = Math.max(o.renderOrder, 1);
+    if (skip && o.isMesh && !o.material.transparent) o.renderOrder = Math.max(o.renderOrder, 1);
     for (const m of mats) patchMRT(m, skip ? "skip" : "normal");
   });
 }
