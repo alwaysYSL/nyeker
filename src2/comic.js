@@ -25,12 +25,16 @@ export const HATCH = {
   uShadowTint: { value: new THREE.Color(0.78, 0.66, 0.92) },
   uTime: { value: 0 },
   uCrowdHype: { value: 0 }, // 0 = diam, 1 = bersorak heboh
+  uBeat: { value: 0 }, // ketukan musik saat ini (penonton melompat mengikuti irama)
 };
 
 // Kode goyang penonton. Tiap orang punya atribut crowdSeed (dipakai juga oleh cangkang outline).
-const BOB_DECL = "uniform float uTime, uCrowdHype;\nattribute float crowdSeed;\n";
+// Penonton melompat mengikuti ketukan musik: mendarat tepat di ketukan, separuh penonton
+// tiap 2 ketukan, dengan sedikit selisih per orang supaya tidak seperti robot.
+const BOB_DECL = "uniform float uTime, uCrowdHype, uBeat;\nattribute float crowdSeed;\n";
 export const BOB_VERTEX = `
-  transformed.y += uCrowdHype * abs(sin(uTime * (7.0 + mod(crowdSeed, 5.0)) + crowdSeed * 1.7)) * 0.09;`;
+  float bobP = uBeat / (1.0 + mod(crowdSeed, 2.0)) + fract(crowdSeed * 0.618) * 0.15;
+  transformed.y += uCrowdHype * sin(3.14159 * fract(bobP)) * 0.09;`;
 
 function chain(mat, key, fn) {
   const prev = mat.onBeforeCompile;
@@ -47,6 +51,7 @@ export function addBob(mat) {
   return chain(mat, "bob", (sh) => {
     sh.uniforms.uTime = HATCH.uTime;
     sh.uniforms.uCrowdHype = HATCH.uCrowdHype;
+    sh.uniforms.uBeat = HATCH.uBeat;
     sh.vertexShader = BOB_DECL + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>" + BOB_VERTEX);
   });
 }

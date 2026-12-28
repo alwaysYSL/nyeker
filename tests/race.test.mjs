@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../game/race.js";
 
-const RIVAL_SKILL = 0.88;
+const RIVAL_SKILL = 0.84;
 
 function race(acc, seed, stats = R.STATS.kilat, extra = {}) {
   const pl = R.simulatePlayer(R.createRunner(stats), R.rng(seed * 7), { accuracy: acc, reaction: 0.2, ...extra });

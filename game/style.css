@@ -67,14 +67,15 @@ button { font: inherit; border: 0; background: none; color: inherit; cursor: poi
 .ring-core { fill: var(--red); stroke: #fff; stroke-width: 3; }
 .ring-lbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; }
 #combo { position: absolute; left: 0; right: 0; top: -22px; text-align: center; font-size: 13px; color: var(--cyan); }
-#judge { position: absolute; right: 170px; bottom: calc(env(safe-area-inset-bottom) + 40px); font-size: 44px; transform: rotate(-10deg); opacity: 0; }
+/* hasil ketukan muncul di samping pelari (mata tidak perlu lari ke pojok) */
+#judge { position: absolute; left: 57%; bottom: 30%; font-size: 34px; transform: rotate(-10deg); opacity: 0; will-change: transform, opacity; pointer-events: none; }
 #judge.show { animation: pop .5s ease-out; }
 #judge.perfect { color: var(--yel); text-shadow: 4px 4px 0 var(--red); }
 #judge.good { color: #fff; text-shadow: 4px 4px 0 #2f6fd8; }
-#judge.miss { color: #aaa; text-shadow: 3px 3px 0 #000; font-size: 32px; }
+#judge.miss { color: #aaa; text-shadow: 3px 3px 0 #000; font-size: 26px; }
 #judge.stumble { color: var(--red); text-shadow: 4px 4px 0 #000; }
 @keyframes pop { 0% { opacity: 0; transform: rotate(-10deg) scale(.6); } 20% { opacity: 1; transform: rotate(-10deg) scale(1.15); } 70% { opacity: 1; transform: rotate(-10deg) scale(1); } 100% { opacity: 0; transform: rotate(-10deg) scale(1) translateY(-10px); } }
-#callout { position: absolute; left: 5%; top: 34%; font-size: 82px; line-height: .95; transform: rotate(-8deg); color: #fff; text-shadow: 6px 6px 0 var(--red); white-space: nowrap; }
+#callout { will-change: transform, opacity; position: absolute; left: 5%; top: 34%; font-size: 82px; line-height: .95; transform: rotate(-8deg); color: #fff; text-shadow: 6px 6px 0 var(--red); white-space: nowrap; }
 #callout.go { color: var(--yel); font-size: 110px; }
 #callout.bad { color: var(--red); text-shadow: 6px 6px 0 #000; font-size: 64px; }
 #callout.pop { animation: callpop .35s ease-out; }
@@ -154,6 +155,7 @@ body.slowmo #progress, body.slowmo #speed, body.slowmo #hype, body.slowmo #dist,
 .set-list .slab:nth-child(even) { margin-left: 14px; }
 .set-list .slab:active, .calib-btns .slab:active { transform: skewX(-14deg) translateY(3px); }
 .set-note { position: absolute; right: 5%; top: 22%; width: min(300px, 38%); font-size: 12px; font-weight: 700; line-height: 1.4; color: #ddd; }
+.set-credit { position: absolute; left: 6%; right: 32%; bottom: calc(env(safe-area-inset-bottom) + 4%); font-size: 10px; line-height: 1.4; color: #aaa; }
 .calib-box { position: absolute; left: 50%; top: 5%; transform: translateX(-50%); width: min(560px, 90%); text-align: center; }
 .calib-box p { margin: 10px auto 0; font-size: 13px; font-weight: 700; line-height: 1.4; max-width: 460px; }
 .calib-pulse { width: 74px; height: 74px; margin: 14px auto 6px; border-radius: 50%; border: 5px solid var(--cyan); background: rgba(51,225,255,.15); }

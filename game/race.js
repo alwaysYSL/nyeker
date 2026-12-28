@@ -9,7 +9,12 @@
 
 export const DISTANCE = 100;
 
-export const RIVAL_SKILL = 0.88;
+export const RIVAL_SKILL = 0.84;
+
+// Tempo tetap: 1 ketukan = 1 siklus langkah (kaki kanan + kiri) = 1 ketukan musik balapan.
+// Tempo yang tidak berubah jauh lebih mudah "dikunci" pemain daripada tempo yang ikut kecepatan.
+export const BPM = 129;
+export const MISS_GRACE = 0.15; // detik
 
 export const STATS = {
   kilat: { ledakan: 72, kecepatan: 58, stamina: 46, reaksi: 64, teknik: 50, mental: 38 },
@@ -65,8 +70,8 @@ export function createRunner(stats) {
   };
 }
 
-export function cadence(r) {
-  return 1.25 + r.v * 0.1; // ketukan per detik (~2.2 di kecepatan puncak)
+export function cadence() {
+  return BPM / 60; // ketukan per detik
 }
 
 export function windowScale(r) {
@@ -74,14 +79,18 @@ export function windowScale(r) {
 }
 
 // Dipanggil saat "TIGA!" dan pelari bereaksi (rt = waktu reaksi, detik).
-export function launch(r, rt) {
+// simTime = waktu simulasi (detik sejak TIGA) saat ini; bisa lebih kecil dari rt kalau
+// lepas jari terbaca di antara dua frame.
+export function launch(r, rt, simTime = rt) {
   r.started = true;
   r.reaction = rt;
   const q = Math.max(0, Math.min(1, (0.45 - rt) / 0.33)); // 1 = reaksi kilat
   r.v = 0.8 + q * (1.2 + r.p.reactionBonus * 1.2);
   r.drive = 0.8 + q * 0.12;
-  r.phase = 0.5; // ketukan pertama datang setengah ketukan setelah start
-  r.judged = 0;
+  // "TIGA!" jatuh tepat di ketukan 0, jadi fase = ketukan sejak TIGA (sama dengan jam musik).
+  // Kalau bereaksi lambat (lewat setengah ketukan), ketukan 1 tidak dinilai.
+  r.phase = simTime * cadence(r);
+  r.judged = r.phase > 0.5 ? 1 : 0;
 }
 
 function applyJudge(r, j) {
@@ -105,7 +114,7 @@ function applyJudge(r, j) {
 
 // Pemain mengetuk. Mengembalikan hasil penilaian, atau null kalau diabaikan.
 export function tap(r) {
-  if (!r.started || r.time !== null) return null;
+  if (!r.started || r.time !== null || r.rhythmPaused) return null;
   const n = Math.round(r.phase);
   const errBeats = Math.abs(r.phase - n);
   const err = errBeats / cadence(r);
@@ -150,14 +159,20 @@ export function step(r, dt, raceTime) {
   const P = r.p;
   if (r.time === null) {
     r.phase += cadence(r) * dt;
-    // ketukan yang lewat tanpa diketuk = meleset
-    const n = Math.floor(r.phase - P.good * cadence(r) * windowScale(r));
-    while (r.judged < n) {
-      r.judged++;
-      applyJudge(r, JUDGE.MISS);
-      events.push({ type: "auto-miss" });
+    if (r.rhythmPaused) {
+      // slow-mo menjelang finis: ritme berhenti dinilai, irama terakhir dipertahankan
+      r.judged = Math.max(r.judged, Math.round(r.phase));
+    } else {
+      // ketukan yang lewat tanpa diketuk = meleset. Ditunggu MISS_GRACE dulu: ketukan yang
+      // terlambat diproses (HP tersendat) tetap dinilai menurut waktu sentuhannya.
+      const n = Math.floor(r.phase - (P.good * windowScale(r) + MISS_GRACE) * cadence(r));
+      while (r.judged < n) {
+        r.judged++;
+        applyJudge(r, JUDGE.MISS);
+        events.push({ type: "auto-miss" });
+      }
+      r.drive += (0.5 - r.drive) * 0.12 * dt;
     }
-    r.drive += (0.5 - r.drive) * 0.12 * dt;
     const effort = 0.55 + 0.45 * (r.v / P.vmax);
     const gasOn = r.gas && r.stamina > 0.02;
     r.stamina = Math.max(0, r.stamina - dt * (P.drain * effort + (gasOn ? 0.13 : 0)));
@@ -202,7 +217,7 @@ export function stepAI(r, dt, raceTime) {
   const A = r.ai;
   if (r.started && r.time === null) {
     const n = Math.floor(r.phase + 0.0001);
-    if (n > A.lastBeat) {
+    if (n > A.lastBeat && !r.rhythmPaused) {
       A.lastBeat = n;
       // AI "mengetuk" tepat pada ketukan dengan kualitas acak berdasarkan skill
       const x = A.rnd();

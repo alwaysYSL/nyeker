@@ -1,328 +1,264 @@
-// Suara sintetis: efek, riuh penonton, aba-aba, dan inti audio untuk musik (music.js).
+// Audio game: musik rekaman (CC0) dan efek pendek yang sudah dirender ke file.
 //
-// Rantai: efek & musik -> master -> limiter (kompresor) -> speaker.
-// Limiter mencegah bunyi pecah/kresek saat banyak suara menumpuk.
-import { createMusic } from "./music.js";
+// Kenapa bukan sintesis real-time lagi: versi sebelumnya membuat puluhan oscillator,
+// filter, panner, dan reverb konvolusi tiap detik. Di HP, thread audio kehabisan waktu
+// (buffer underrun) saat GPU dan JavaScript sibuk, hasilnya bunyi kresek. Sekarang setiap
+// bunyi = satu AudioBufferSourceNode yang memutar data jadi; beban thread audio hampir nol.
+//
+// Jam ketukan: posisi ketukan musik dipetakan ke performance.now() lewat
+// AudioContext.getOutputTimestamp(), jadi game, gambar, dan suara memakai jam yang sama.
+import { TRACKS, beatLen, bufferTimeOfBeat, loopPoints } from "./music.js";
+
+const SOUNDS = {
+  tik: "audio/tik.wav", // ketukan pemandu
+  langkah: "audio/langkah.wav",
+  oke: "audio/oke.wav",
+  pas: "audio/pas.wav",
+  meleset: "audio/meleset.wav",
+  kesandung: "audio/kesandung.wav",
+  klik: "audio/klik.wav",
+  hitung: "audio/hitung.wav",
+  mulai: "audio/mulai.wav",
+  kalah: "audio/kalah.wav",
+  riuh: "audio/riuh.mp3",
+  sorak: "audio/sorak-pendek.mp3",
+  sorakMenang: "audio/sorak-menang.mp3",
+};
 
 let ctx = null;
-let core = null;
-let crowd = null;
+let bus = null;
+const buffers = {};
+let loading = null;
 let enabled = true;
 let musicOn = true;
-let musicForced = false; // kalibrasi butuh dentuman walau musik dimatikan
-let music = null;
+let musicForced = false;
+let crowd = null;
 
-function ac() {
-  if (!ctx) {
-    const C = window.AudioContext || window.webkitAudioContext;
-    if (!C) return null;
-    ctx = new C({ latencyHint: "interactive" });
-    buildCore();
-  }
-  if (ctx.state === "suspended") ctx.resume();
+function createContext() {
+  if (ctx) return ctx;
+  const C = window.AudioContext || window.webkitAudioContext;
+  if (!C) return null;
+  // "playback" = buffer keluaran lebih besar: tahan terhadap HP yang sedang sibuk (tidak kresek).
+  // Jeda tambahannya dihitung lewat getOutputTimestamp + kalibrasi.
+  ctx = new C({ latencyHint: "playback" });
+  const limiter = ctx.createDynamicsCompressor(); // pengaman saja: aset sudah dinormalisasi
+  limiter.threshold.value = -3;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 4;
+  limiter.attack.value = 0.005;
+  limiter.release.value = 0.25;
+  limiter.connect(ctx.destination);
+  const master = ctx.createGain();
+  master.gain.value = 0.9;
+  master.connect(limiter);
+  const sfxBus = ctx.createGain();
+  sfxBus.gain.value = enabled ? 0.8 : 0;
+  sfxBus.connect(master);
+  const musicBus = ctx.createGain();
+  musicBus.gain.value = musicOn ? 0.75 : 0;
+  const musicLP = ctx.createBiquadFilter();
+  musicLP.type = "lowpass";
+  musicLP.frequency.value = 20000;
+  musicLP.Q.value = 0.7;
+  musicBus.connect(musicLP).connect(master);
+  bus = { master, sfxBus, musicBus, musicLP };
+  loadAll();
   return ctx;
 }
 
-function noiseBuffer(a, seconds, channels = 1) {
-  const b = a.createBuffer(channels, Math.floor(a.sampleRate * seconds), a.sampleRate);
-  for (let c = 0; c < channels; c++) {
-    const d = b.getChannelData(c);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  return b;
+function loadAll() {
+  if (loading) return loading;
+  const all = { ...SOUNDS };
+  for (const [k, t] of Object.entries(TRACKS)) all["track:" + k] = t.url;
+  loading = Promise.all(
+    Object.entries(all).map(async ([k, url]) => {
+      try {
+        const ab = await (await fetch(url)).arrayBuffer();
+        buffers[k] = await new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej));
+      } catch {
+        // satu file gagal: bunyi itu saja yang hilang
+      }
+    }),
+  );
+  return loading;
 }
 
-// Gema gang sempit: noise yang meluruh eksponensial, h(t) = n(t) * e^(-t/0.32) * (1 - e^(-t/0.004))
-function impulse(a, seconds = 1.4) {
-  const b = a.createBuffer(2, Math.floor(a.sampleRate * seconds), a.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c);
-    let lp = 0;
-    for (let i = 0; i < d.length; i++) {
-      const t = i / a.sampleRate;
-      lp += ((Math.random() * 2 - 1) - lp) * 0.35; // sedikit diredam supaya tidak mendesis
-      d[i] = lp * Math.exp(-t / 0.32) * (1 - Math.exp(-t / 0.004));
-    }
-  }
-  return b;
-}
+const running = () => ctx && ctx.state === "running";
 
-// Inti audio untuk konteks apa pun (juga OfflineAudioContext, untuk merekam contoh musik).
-export function makeCore(ctx, { musicGain = 0.62, sfxGain = 1 } = {}) {
-  const out = ctx.createDynamicsCompressor();
-  out.threshold.value = -10;
-  out.knee.value = 6;
-  out.ratio.value = 12;
-  out.attack.value = 0.002;
-  out.release.value = 0.15;
-  out.connect(ctx.destination);
-  const master = ctx.createGain();
-  master.gain.value = 0.9;
-  master.connect(out);
-  const sfxBus = ctx.createGain();
-  sfxBus.gain.value = sfxGain;
-  sfxBus.connect(master);
-  // musik: drum tidak di-duck; bass/melodi/pad di-duck tiap dentuman kick
-  const musicOut = ctx.createGain();
-  musicOut.gain.value = musicGain;
-  musicOut.connect(master);
-  const musicLP = ctx.createBiquadFilter();
-  musicLP.type = "lowpass";
-  musicLP.frequency.value = 18000;
-  musicLP.Q.value = 0.5;
-  musicLP.connect(musicOut);
-  const drums = ctx.createGain();
-  drums.connect(musicLP);
-  const duck = ctx.createGain();
-  duck.connect(musicLP);
-  const reverb = ctx.createConvolver();
-  reverb.buffer = impulse(ctx);
-  const rvGain = ctx.createGain();
-  rvGain.gain.value = 0.32;
-  reverb.connect(rvGain).connect(musicLP);
-  return { ctx, master, sfxBus, musicOut, musicLP, drums, duck, reverb, noise: noiseBuffer(ctx, 2) };
-}
-
-function buildCore() {
-  core = makeCore(ctx, { musicGain: musicOn || musicForced ? 0.62 : 0, sfxGain: enabled ? 1 : 0 });
-  music = createMusic(core, audioTimeAt);
-}
-
-// Waktu AudioContext yang bunyinya keluar dari speaker tepat pada waktu performance.now() = perfMs.
-// getOutputTimestamp sudah memperhitungkan jeda keluaran (Chrome/Android).
-export function audioTimeAt(perfMs) {
-  if (!ctx) return 0;
+// Waktu AudioContext yang terdengar di speaker pada performance.now() = perfMs, dan sebaliknya.
+function ctxAtPerf(perfMs) {
   const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
   if (ts && ts.performanceTime > 0 && ts.contextTime > 0) return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
   return ctx.currentTime + (perfMs - performance.now()) / 1000 - (ctx.outputLatency || ctx.baseLatency || 0);
 }
-
-function ready() {
-  return ctx && core && ctx.state === "running";
+function perfAtCtx(t) {
+  return performance.now() + (t - ctxAtPerf(performance.now())) * 1000;
 }
 
-function tone({ freq, type = "triangle", start = 0, dur = 0.1, vol = 0.1, slide = 0 }) {
-  const a = ac();
-  if (!a || !enabled || !core) return;
-  const t0 = a.currentTime + start;
-  const o = a.createOscillator();
-  const g = a.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t0);
-  if (slide) o.frequency.linearRampToValueAtTime(freq + slide, t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(core.sfxBus);
-  o.start(t0);
-  o.stop(t0 + dur + 0.03);
+function play(name, { when = 0, gain = 1, rate = 1, dest = null } = {}) {
+  if (!running() || !buffers[name]) return null;
+  const src = ctx.createBufferSource();
+  src.buffer = buffers[name];
+  src.playbackRate.value = rate;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  src.connect(g).connect(dest || bus.sfxBus);
+  src.start(Math.max(ctx.currentTime, when));
+  return src;
 }
 
-// Potongan acak dari buffer noise bersama (tanpa alokasi buffer baru).
-function burst({ dur = 0.08, vol = 0.2, freq = 900, q = 1, start = 0, attack = 0.002 }) {
-  const a = ac();
-  if (!a || !enabled || !core) return;
-  const t0 = a.currentTime + start;
-  const src = a.createBufferSource();
-  src.buffer = core.noise;
-  const f = a.createBiquadFilter();
-  f.type = "bandpass";
-  f.frequency.value = freq;
-  f.Q.value = q;
-  const g = a.createGain();
-  g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(vol, t0 + attack); // serangan halus: tidak ada klik
-  g.gain.setTargetAtTime(0, t0 + attack, dur / 3);
-  src.connect(f).connect(g).connect(core.sfxBus);
-  src.start(t0, Math.random() * (2 - dur * 2 - 0.05), dur * 2 + 0.05);
-}
+// ---------- musik ----------
+const music = {
+  cur: null, // { name, track, src, g, t0 } t0 = waktu context ketukan 0
+  get current() {
+    return this.cur ? this.cur.name : null;
+  },
+  get ready() {
+    return running();
+  },
+  // Mulai lagu dari ketukan `beat` (0 = awal loop) pada waktu context `at`.
+  play(name, { delay = 0.08, beat = 0, fadeIn = 0.04 } = {}) {
+    if (!running()) return false;
+    const key = "track:" + name;
+    if (!buffers[key]) return false;
+    this.stop(0.35);
+    const track = TRACKS[name];
+    const at = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = buffers[key];
+    src.loop = true;
+    const lp = loopPoints(track);
+    src.loopStart = lp.start;
+    src.loopEnd = lp.end;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(track.gain, at + fadeIn);
+    src.connect(g).connect(bus.musicBus);
+    src.start(at, bufferTimeOfBeat(track, beat));
+    bus.musicLP.frequency.cancelScheduledValues(ctx.currentTime);
+    bus.musicLP.frequency.setValueAtTime(20000, ctx.currentTime);
+    this.cur = { name, track, src, g, t0: at - beat * beatLen(track), slow: false };
+    return true;
+  },
+  stop(fade = 0.5) {
+    const c = this.cur;
+    if (!c) return;
+    const t = ctx.currentTime;
+    c.g.gain.cancelScheduledValues(t);
+    c.g.gain.setValueAtTime(c.g.gain.value, t);
+    c.g.gain.linearRampToValueAtTime(0, t + fade);
+    c.src.stop(t + fade + 0.05);
+    this.cur = null;
+  },
+  // Jam ketukan lagu yang sedang diputar, dalam performance.now() (ms) saat terdengar.
+  perfAtBeat(b) {
+    const c = this.cur;
+    return c ? perfAtCtx(c.t0 + b * beatLen(c.track)) : null;
+  },
+  ctxAtBeat(b) {
+    const c = this.cur;
+    return c ? c.t0 + b * beatLen(c.track) : null;
+  },
+  // Slow-mo menjelang finis: lagu melambat seperti pita kaset + teredam.
+  slowmo() {
+    const c = this.cur;
+    if (!c || c.slow) return;
+    c.slow = true;
+    const t = ctx.currentTime;
+    c.src.playbackRate.setValueAtTime(1, t);
+    c.src.playbackRate.linearRampToValueAtTime(0.72, t + 0.45);
+    bus.musicLP.frequency.setValueAtTime(20000, t);
+    bus.musicLP.frequency.exponentialRampToValueAtTime(900, t + 0.35);
+  },
+};
 
-// Sorakan "wuuu": beberapa suara gergaji dengan vibrato, naik nadanya, lewat filter formant vokal "u".
-function cheer({ vol = 0.12, dur = 1.6, start = 0 } = {}) {
-  const a = ac();
-  if (!a || !enabled || !core) return;
-  const t0 = a.currentTime + start;
-  const g = a.createGain();
-  g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(vol, t0 + 0.18);
-  g.gain.setTargetAtTime(0, t0 + dur * 0.45, dur * 0.25);
-  const f1 = a.createBiquadFilter();
-  f1.type = "bandpass";
-  f1.frequency.value = 420;
-  f1.Q.value = 2.5;
-  const f2 = a.createBiquadFilter();
-  f2.type = "lowpass";
-  f2.frequency.value = 1400;
-  f1.connect(f2).connect(g).connect(core.sfxBus);
-  for (let i = 0; i < 7; i++) {
-    const o = a.createOscillator();
-    o.type = "sawtooth";
-    const base = 210 + Math.random() * 160;
-    o.frequency.setValueAtTime(base, t0);
-    o.frequency.setTargetAtTime(base * 1.3, t0, 0.35);
-    const lfo = a.createOscillator();
-    lfo.frequency.value = 4 + Math.random() * 3;
-    const lg = a.createGain();
-    lg.gain.value = base * 0.03;
-    lfo.connect(lg).connect(o.frequency);
-    const og = a.createGain();
-    og.gain.value = 0.25;
-    o.connect(og).connect(f1);
-    o.start(t0 + Math.random() * 0.08);
-    lfo.start(t0);
-    o.stop(t0 + dur + 0.3);
-    lfo.stop(t0 + dur + 0.3);
-  }
-  // tepuk & teriak di belakang: noise yang dibentuk formant, bukan desis lebar
-  const src = a.createBufferSource();
-  src.buffer = core.noise;
-  const nf = a.createBiquadFilter();
-  nf.type = "bandpass";
-  nf.frequency.value = 950;
-  nf.Q.value = 1.2;
-  const ng = a.createGain();
-  ng.gain.value = 0.35;
-  src.connect(nf).connect(ng).connect(g);
-  src.start(t0, Math.random() * 0.3, dur + 0.3);
-}
-
-let voice = null;
-function pickVoice() {
-  if (!("speechSynthesis" in window)) return null;
-  const vs = speechSynthesis.getVoices();
-  return vs.find((v) => v.lang && v.lang.toLowerCase().startsWith("id")) || null;
-}
-if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => (voice = pickVoice());
-
-// Riuh penonton: empat "kelompok suara", masing-masing noise lewat filter formant
-// dengan volume yang naik-turun pada laju suku kata (3-6 Hz). Hasilnya terdengar seperti
-// orang bergumam/bersorak, bukan desis statis.
-function buildCrowd() {
-  const a = ctx;
-  const bus = a.createGain();
-  bus.gain.value = 0;
-  const lp = a.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = 1600;
-  lp.connect(bus).connect(core.sfxBus);
-  const src = a.createBufferSource();
-  src.buffer = core.noise;
-  src.loop = true;
-  src.start();
-  const voices = [];
-  [[380, 3.1], [620, 4.3], [900, 5.2], [1250, 3.7]].forEach(([fq, rate], i) => {
-    const bp = a.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = fq;
-    bp.Q.value = 3;
-    const g = a.createGain();
-    g.gain.value = 0.5;
-    // amplitudo = 0.5 + 0.35 sin(2pi r t) + 0.15 sin(2pi 0.37 r t): naik-turun tidak teratur
-    for (const [r, d] of [[rate, 0.35], [rate * 0.37, 0.15]]) {
-      const lfo = a.createOscillator();
-      lfo.frequency.value = r;
-      const lg = a.createGain();
-      lg.gain.value = d;
-      lfo.connect(lg).connect(g.gain);
-      lfo.start(a.currentTime + i * 0.13);
-    }
-    src.connect(bp).connect(g).connect(lp);
-    voices.push(bp);
-  });
-  return { bus, lp, voices, v: -1, level: -1 };
+function applyMusicGain() {
+  if (bus) bus.musicBus.gain.setTargetAtTime(musicOn || musicForced ? 0.75 : 0, ctx.currentTime, 0.05);
 }
 
 export { music };
 
 export const sfx = {
+  // Sentuhan pertama: buat/aktifkan AudioContext (aturan autoplay browser).
   unlock() {
-    ac();
-    voice = voice || pickVoice();
+    if (!createContext()) return;
+    if (ctx.state === "suspended") ctx.resume();
+  },
+  // Muat file sejak awal (konteks boleh dibuat sebelum sentuhan; statusnya "suspended").
+  preload() {
+    createContext();
   },
   setEnabled(v) {
     enabled = v;
-    if (core) core.sfxBus.gain.setTargetAtTime(v ? 1 : 0, ctx.currentTime, 0.05);
+    if (bus) bus.sfxBus.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05);
   },
   setMusic(v) {
     musicOn = v;
-    if (core) core.musicOut.gain.setTargetAtTime(musicOn || musicForced ? 0.62 : 0, ctx.currentTime, 0.1);
+    applyMusicGain();
   },
   forceMusic(v) {
     musicForced = v;
-    this.setMusic(musicOn);
+    applyMusicGain();
   },
   get enabled() {
     return enabled;
   },
   get music() {
-    return ready() ? music : null;
+    return running() ? music : null;
   },
-  // riuh penonton terus-menerus; level 0..1 (dipanggil tiap frame)
+  // Jadwalkan bunyi pada waktu context tertentu (null = sekarang). Mengembalikan node (bisa di-stop).
+  at(name, when, opts = {}) {
+    return play(name, { ...opts, when: when ?? 0 });
+  },
+  tick(when, gain) {
+    return play("tik", { when, gain });
+  },
+  // riuh penonton: satu loop rekaman, volume mengikuti semangat penonton (0..1)
   crowdLevel(level) {
-    if (!ready()) return;
-    if (!crowd) crowd = buildCrowd();
-    const v = enabled ? 0.03 + level * 0.11 : 0;
-    if (Math.abs(crowd.v - v) < 0.002 && Math.abs(crowd.level - level) < 0.01) return;
+    if (!running() || !buffers.riuh) return;
+    if (!crowd) {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.riuh;
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g).connect(bus.sfxBus);
+      src.start();
+      crowd = { g, v: -1 };
+    }
+    const v = 0.12 + level * 0.4;
+    if (Math.abs(crowd.v - v) < 0.01) return;
     crowd.v = v;
-    crowd.level = level;
-    const t = ctx.currentTime;
-    crowd.bus.gain.setTargetAtTime(v, t, 0.3);
-    crowd.lp.frequency.setTargetAtTime(1100 + level * 1100, t, 0.3);
+    crowd.g.gain.setTargetAtTime(v, ctx.currentTime, 0.4);
   },
-  // langkah kaki telanjang: tepukan kulit (noise sempit, sangat pendek) + debam rendah
   step(loud = 1) {
-    if (!ready() || !enabled) return;
-    burst({ dur: 0.018, vol: 0.09 * loud, freq: 1500, q: 1.6 });
-    tone({ freq: 95, type: "sine", dur: 0.07, vol: 0.06 * loud, slide: -30 });
+    play("langkah", { gain: 0.35 * loud, rate: 0.92 + Math.random() * 0.16 });
   },
   judge(kind) {
-    if (kind === "perfect") {
-      tone({ freq: 1046, dur: 0.08, vol: 0.07 });
-      tone({ freq: 1568, start: 0.04, dur: 0.1, vol: 0.05 });
-    } else if (kind === "good") tone({ freq: 784, dur: 0.07, vol: 0.05 });
-    else if (kind === "miss") tone({ freq: 220, type: "triangle", dur: 0.08, vol: 0.05 });
-    else if (kind === "stumble") {
-      burst({ dur: 0.12, vol: 0.18, freq: 220, q: 0.9 });
-      tone({ freq: 160, type: "triangle", dur: 0.2, vol: 0.06, slide: -60 });
-    }
+    if (kind === "perfect") play("oke", { gain: 0.5, rate: 1.25 });
+    else if (kind === "good") play("oke", { gain: 0.32, rate: 0.95 });
+    else if (kind === "miss") play("meleset", { gain: 0.35 });
+    else if (kind === "stumble") play("kesandung", { gain: 0.6 });
   },
   gas() {
-    tone({ freq: 110, type: "sawtooth", dur: 0.35, vol: 0.04, slide: 180 });
-  },
-  // aba-aba; kata = "satu" | "dua" | "tiga"
-  call(word) {
-    if (!enabled) return;
-    const freqs = { satu: 440, dua: 494, tiga: 880 };
-    tone({ freq: freqs[word] || 440, type: "triangle", dur: word === "tiga" ? 0.35 : 0.16, vol: 0.08 });
-    if (voice && "speechSynthesis" in window) {
-      try {
-        speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(word === "tiga" ? "tiga!" : word + "...");
-        u.voice = voice;
-        u.lang = voice.lang;
-        u.rate = 1.25;
-        u.pitch = 0.8;
-        speechSynthesis.speak(u);
-      } catch {
-        // abaikan: TTS tidak wajib
-      }
-    }
+    play("mulai", { gain: 0.3, rate: 0.7 });
   },
   falseStart() {
-    tone({ freq: 300, type: "square", dur: 0.12, vol: 0.04 });
-    tone({ freq: 220, type: "square", start: 0.14, dur: 0.25, vol: 0.04 });
-    cheer({ vol: 0.06, dur: 1.0 });
+    play("meleset", { gain: 0.6, rate: 0.8 });
+    play("sorak", { gain: 0.5, rate: 0.85 });
   },
   roar() {
-    cheer({ vol: 0.13, dur: 1.8 });
+    play("sorak", { gain: 0.8 });
   },
   win() {
-    music?.sting("win");
+    play("pas", { gain: 0.6 });
+    play("sorakMenang", { gain: 0.9 });
   },
   lose() {
-    music?.sting("lose");
+    play("kalah", { gain: 0.6 });
+    play("sorak", { gain: 0.35, rate: 0.8 });
   },
   click() {
-    tone({ freq: 660, dur: 0.05, vol: 0.05 });
+    play("klik", { gain: 0.6 });
   },
 };
