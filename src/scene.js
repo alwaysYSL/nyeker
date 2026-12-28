@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
 import { toonGradient, toon } from "./character.js";
+import { addBob } from "../src2/comic.js";
 
 export const ROAD_W = 4.2;
 const H = ROAD_W / 2;
@@ -47,6 +48,44 @@ export function glow(color, size, opacity = 1) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity }));
   s.scale.setScalar(size);
   return s;
+}
+
+// Banyak titik cahaya dalam satu draw call (lampu HP penonton, jendela).
+// Ukuran dalam meter; uPx = piksel per meter pada jarak 1 (diisi oleh updateGlowPoints).
+const glowPointMats = [];
+export function glowPoints(list) {
+  const pos = new Float32Array(list.length * 3);
+  const col = new Float32Array(list.length * 3);
+  const size = new Float32Array(list.length);
+  const c = new THREE.Color();
+  list.forEach((g, i) => {
+    pos.set([g.x, g.y, g.z], i * 3);
+    c.set(g.color);
+    col.set([c.r * g.opacity, c.g * g.opacity, c.b * g.opacity], i * 3);
+    size[i] = g.size;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.setAttribute("size", new THREE.BufferAttribute(size, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: GLOW }, uPx: { value: 400 }, uMaxPx: { value: 140 } },
+    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; varying float vF; uniform float uPx, uMaxPx;
+      void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = min(uMaxPx, size * uPx / -mv.z); vF = 1.0 - smoothstep(30.0, 75.0, -mv.z); }`,
+    fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vF;
+      void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC * t.rgb * t.a * vF, 1.0); }`,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+  });
+  glowPointMats.push(mat);
+  return new THREE.Points(geo, mat);
+}
+
+export function updateGlowPoints(camera, drawingBufferHeight) {
+  const px = drawingBufferHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  glowPointMats.forEach((m) => (m.uniforms.uPx.value = px));
 }
 
 function textTex(text, { w = 1024, h = 192, bg = "#ffe600", fg = "#111", font = "120px Anton", stroke = null } = {}) {
@@ -98,7 +137,7 @@ function crowdVariant(r, armsUp, phone) {
   return mergeGeometries(parts);
 }
 
-function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapAt = null, phonesRatio = 0.12 }) {
+function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapAt = null, phonesRatio = 0.12, animated = false }) {
   // gapAt: [zMax, zMin, side] celah penonton untuk kamera
   const r = rng(seed);
   const variants = [];
@@ -122,6 +161,11 @@ function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapA
   }
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient });
   const omat = new THREE.MeshBasicMaterial({ color: 0x07070d, side: THREE.BackSide });
+  if (animated) {
+    mat.userData.bob = true;
+    addBob(mat);
+    addBob(omat);
+  }
   for (const v of variants) {
     if (!v.list.length) continue;
     const im = new THREE.InstancedMesh(v.geo, mat, v.list.length);
@@ -132,14 +176,12 @@ function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapA
     v.list.forEach((m, i) => { im.setMatrixAt(i, m); io.setMatrixAt(i, m); });
     group.add(im, io);
   }
+  const pts = [];
   for (const [x, y, z] of glows) {
-    const g = glow(0xfff6e0, 1.3, 0.95);
-    g.position.set(x, y, z);
-    group.add(g);
-    const g2 = glow(0xbfd8ff, 0.35, 1);
-    g2.position.set(x, y, z - 0.05);
-    group.add(g2);
+    pts.push({ x, y, z, size: 1.0, color: 0xfff6e0, opacity: 0.95 });
+    pts.push({ x, y, z: z - 0.05, size: 0.35, color: 0xbfd8ff, opacity: 1 });
   }
+  if (pts.length) group.add(glowPoints(pts));
 }
 
 // ---- lingkungan ----
@@ -220,20 +262,20 @@ function buildStreet(group, { night, length = 120, gap = null }) {
     for (let t = 0; t <= 1.0001; t += 0.1) pts.push(new THREE.Vector3(-a[0] + 2 * a[0] * t, 6.5 - Math.sin(t * Math.PI) * 0.8, a[1] - 1.5 * t));
     group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
   }
-  // jendela menyala
-  const litMat = new THREE.MeshBasicMaterial({ color: night ? 0xffcf7a : 0x9fb7c9 });
-  const darkMat = new THREE.MeshBasicMaterial({ color: night ? 0x1c2030 : 0x5f7487 });
+  // jendela (digabung jadi satu mesh per warna)
+  const litGeos = [];
+  const darkGeos = [];
+  const winGlows = [];
   for (const [x, y, z, lit] of windows) {
-    const wnd = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), lit ? litMat : darkMat);
-    wnd.position.set(x, y, z);
-    wnd.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2;
-    group.add(wnd);
-    if (lit && night && r() < 0.35) {
-      const g = glow(0xffb45a, 2.2, 0.35);
-      g.position.set(x * 0.98, y, z);
-      group.add(g);
-    }
+    const g = new THREE.PlaneGeometry(0.9, 0.8);
+    g.rotateY(x > 0 ? -Math.PI / 2 : Math.PI / 2);
+    g.translate(x, y, z);
+    (lit ? litGeos : darkGeos).push(g);
+    if (lit && night && r() < 0.35) winGlows.push({ x: x * 0.98, y, z, size: 2.2, color: 0xffb45a, opacity: 0.35 });
   }
+  if (litGeos.length) group.add(new THREE.Mesh(mergeGeometries(litGeos), new THREE.MeshBasicMaterial({ color: night ? 0xffcf7a : 0x9fb7c9 })));
+  if (darkGeos.length) group.add(new THREE.Mesh(mergeGeometries(darkGeos), new THREE.MeshBasicMaterial({ color: night ? 0x1c2030 : 0x5f7487 })));
+  if (winGlows.length) group.add(glowPoints(winGlows));
   return { poles };
 }
 
@@ -271,7 +313,7 @@ function addMotor(group, x, z, ry, color, headlight) {
   return g;
 }
 
-export function buildArena({ night = true, crowd = true, gap = null } = {}) {
+export function buildArena({ night = true, crowd = true, gap = null, animatedCrowd = false, lamps = 6 } = {}) {
   const group = new THREE.Group();
   const scene = new THREE.Scene();
   scene.add(group);
@@ -293,7 +335,7 @@ export function buildArena({ night = true, crowd = true, gap = null } = {}) {
     scene.add(moon, moon.target);
     scene.userData.sun = moon;
     // lampu jalan oranye
-    for (let z = 4; z > -60; z -= 12) {
+    for (let z = 4, i = 0; z > -60 && i < lamps; z -= 12, i++) {
       const s = (Math.round(z / 12) % 2 === 0) ? 1 : -1;
       const p = new THREE.PointLight(0xffa24d, 9, 13, 1.6);
       p.position.set(s * (H + 1.2), 4.6, z);
@@ -334,7 +376,7 @@ export function buildArena({ night = true, crowd = true, gap = null } = {}) {
     scene.userData.sun = sun;
   }
   if (crowd) {
-    buildCrowd(group, { zFrom: 9, zTo: -108, rows: 3, density: 2.3, seed: 5, gapAt: gap });
+    buildCrowd(group, { zFrom: 9, zTo: -108, rows: 3, density: 2.3, seed: 5, gapAt: gap, animated: animatedCrowd });
   }
   scene.userData.group = group;
   return scene;

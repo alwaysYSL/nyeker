@@ -2,38 +2,107 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Nyeker mockup</title>
-<style>
-@font-face { font-family: Anton; src: url(fonts/anton.woff2) format("woff2"); }
-@font-face { font-family: Marker; src: url(fonts/marker.woff2) format("woff2"); }
-:root { --red: #ff2d1f; --yel: #ffe600; --blk: #0b0b10; --wht: #ffffff; --cyan: #33e1ff; }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "Noto Sans", sans-serif; color: var(--wht); }
-#bg { position: fixed; inset: 0; z-index: 0; }
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
-#ui { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
-#fg { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
-.abs { position: absolute; }
-.anton { font-family: Anton, Impact, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
-.marker { font-family: Marker, cursive; }
-.stroke { -webkit-text-stroke: 3px var(--blk); paint-order: stroke fill; }
-.shadow { text-shadow: 4px 4px 0 var(--blk); }
-.slab { background: var(--blk); transform: skewX(-14deg); border: 3px solid var(--wht); }
-.slab > * { transform: skewX(14deg); }
-.halftone { background-image: radial-gradient(rgba(0,0,0,.28) 1.3px, transparent 1.6px); background-size: 7px 7px; }
-.halftone-w { background-image: radial-gradient(rgba(255,255,255,.22) 1.3px, transparent 1.6px); background-size: 7px 7px; }
-.burst { clip-path: polygon(50% 0%, 61% 22%, 86% 8%, 78% 34%, 100% 42%, 80% 56%, 96% 82%, 68% 74%, 58% 100%, 46% 78%, 22% 96%, 26% 68%, 0% 64%, 20% 48%, 4% 22%, 32% 28%); }
-.tag { display: inline-block; padding: 2px 10px; font-weight: 900; font-size: 11px; background: var(--yel); color: var(--blk); transform: skewX(-14deg); border: 2px solid var(--blk); }
-.bar { height: 12px; background: rgba(255,255,255,.18); transform: skewX(-20deg); border: 2px solid var(--blk); overflow: hidden; }
-.bar i { display: block; height: 100%; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ff2d1f">
+<title>Nyeker: Balap Lari 100 Meter (prototipe)</title>
+<link rel="stylesheet" href="game/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
-<div id="bg"></div>
-<canvas id="c"></canvas>
-<div id="ui"></div>
-<div id="fg"></div>
-<script type="module" src="src/main.js"></script>
+<canvas id="scene"></canvas>
+<div id="touch"></div>
+
+<!-- HUD balapan -->
+<div id="hud" class="hidden">
+  <div id="progress">
+    <div class="track"><i id="prog-fill"></i></div>
+    <span class="lbl l">START</span><span class="lbl r">FINIS 100M</span>
+    <b id="mk-k" class="mk k">K</b><b id="mk-b" class="mk b">B</b>
+  </div>
+  <div id="dist" class="anton stroke">0<small>M</small></div>
+  <div id="delta" class="anton"></div>
+  <div id="speed" class="anton"><span class="stroke" id="speed-v">0</span><small>KM/JAM</small></div>
+  <div id="hype"><span class="anton">SORAK PENONTON</span><div class="bar"><i id="hype-fill"></i></div></div>
+  <div id="gas-wrap">
+    <div id="gas-btn" class="burst anton">GAS!</div>
+    <div><div class="anton small-lbl">STAMINA</div><div id="stamina"></div></div>
+  </div>
+  <div id="ring-wrap">
+    <svg viewBox="0 0 132 132" class="ring">
+      <circle cx="66" cy="66" r="60" class="ring-bg"/>
+      <circle cx="66" cy="66" r="47" id="ring-target" class="ring-target"/>
+      <circle cx="66" cy="66" r="47" id="ring-approach" class="ring-approach"/>
+      <circle cx="66" cy="66" r="28" class="ring-core"/>
+    </svg>
+    <div class="anton ring-lbl">KETUK</div>
+    <div id="combo" class="anton"></div>
+  </div>
+  <div id="judge" class="anton stroke"></div>
+  <div id="callout" class="anton stroke"></div>
+  <div id="subcall" class="marker"></div>
+  <div id="crowd-shout" class="bubble hidden"></div>
+  <div id="hint" class="hidden"></div>
+  <div id="letterbox" class="hidden"><i></i><i></i><span class="anton">● SLOW-MO</span></div>
+</div>
+
+<!-- Menu utama -->
+<section id="menu" class="screen">
+  <div class="menu-bg"><i class="shard"></i><i class="stripe"></i></div>
+  <div class="title">
+    <div class="anton stroke logo">NYEKER</div>
+    <div class="marker sub">balap lari 100 meter</div>
+  </div>
+  <nav class="menu-list">
+    <button data-act="race" class="slab anton sel"><span>BALAP! · LAWAN BONGKENG</span></button>
+    <button data-act="howto" class="slab anton"><span>CARA MAIN</span></button>
+    <button data-act="quality" class="slab anton"><span id="q-label">KUALITAS: SEDANG</span></button>
+    <button data-act="sound" class="slab anton"><span id="s-label">SUARA: NYALA</span></button>
+  </nav>
+  <div class="menu-info">
+    <span class="tag">PROTOTIPE 0.1</span>
+    <span class="tag dark" id="money">DUIT JALANAN: 500RB</span>
+    <span class="tag dark" id="best">REKOR: -</span>
+  </div>
+</section>
+
+<!-- Cara main -->
+<section id="howto" class="screen dim hidden">
+  <div class="howto-grid">
+    <div class="how"><b class="anton">1 · START</b><p><u>Tahan</u> jempol di layar <b>kanan</b>. <u>Lepas</u> saat "TIGA!". Awas teriakan "tiga" palsu dari penonton lawan. Curi start 2x = diskualifikasi.</p><i>Keyboard: tahan & lepas SPASI</i></div>
+    <div class="how"><b class="anton">2 · RITME</b><p><u>Ketuk</u> layar <b>kanan</b> saat lingkaran luar mengecil pas di cincin biru. Bukan diketuk secepatnya: kebanyakan ngetuk bikin <u>kesandung</u>.</p><i>Keyboard: SPASI</i></div>
+    <div class="how"><b class="anton">3 · GAS</b><p><u>Tahan</u> layar <b>kiri</b> untuk ledakan tenaga. Stamina cepat habis, jadi pakai di akhir. Stamina habis = melambat.</p><i>Keyboard: tahan SHIFT</i></div>
+    <div class="how"><b class="anton">4 · DORONG DADA</b><p><u>Usap ke atas</u> 0,3–2,4 meter sebelum garis finis. Terlalu awal malah melambat.</p><i>Keyboard: W / ↑</i></div>
+  </div>
+  <button class="slab anton back" data-act="menu"><span>MENGERTI ▶</span></button>
+</section>
+
+<!-- Perkenalan lawan -->
+<section id="intro" class="screen hidden">
+  <div class="vs-row">
+    <div class="slab vs-l"><span><b class="anton">BONGKENG</b><small class="yel">LV 5 · Raja Gang Kenari</small></span></div>
+    <div class="burst anton vs">VS</div>
+    <div class="slab red vs-r"><span><b class="anton">SI KILAT</b><small>LV 3 · Anak Gang Mawar</small></span></div>
+  </div>
+  <div class="bet"><span class="tag">TARUHAN: 150RB DUIT JALANAN</span></div>
+  <div class="stats-cmp" id="stats-cmp"></div>
+  <button class="slab anton go-btn" data-act="toline"><span>KE GARIS START ▶</span></button>
+</section>
+
+<!-- Hasil -->
+<section id="result" class="screen hidden">
+  <div class="res-bg"></div>
+  <div id="res-title" class="anton stroke res-title">MENANG!</div>
+  <div class="res-rows" id="res-rows"></div>
+  <div id="res-msg" class="res-msg hidden"></div>
+  <div class="res-btns">
+    <button class="slab anton" data-act="race"><span>BALAP LAGI ▶</span></button>
+    <button class="slab anton dark" data-act="menu"><span>MENU</span></button>
+  </div>
+</section>
+
+<div id="rotate" class="hidden"><div class="anton">PUTAR HP KE MODE LANDSCAPE</div><p>Game ini dimainkan dengan HP miring.</p></div>
+<div id="toast" class="hidden"></div>
+
+<script type="module" src="game/main.js"></script>
 </body>
 </html>

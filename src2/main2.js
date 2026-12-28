@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildArena } from "../src/scene.js";
+import { buildArena, updateGlowPoints } from "../src/scene.js";
 import { comicify, comicMat, InkRenderer, HATCH } from "./comic.js";
 import { createCharacter2, setPose2 } from "./character2.js";
 
@@ -251,6 +251,7 @@ const SHOTS = {
 };
 
 const { scene, cam, ink } = SHOTS[shot]();
+if (cam.isPerspectiveCamera) updateGlowPoints(cam, renderer.getDrawingBufferSize(new THREE.Vector2()).y);
 const inkR = new InkRenderer(renderer);
 Object.assign(inkR.mat.uniforms.thick, { value: ink.thick });
 Object.assign(inkR.mat.uniforms.fadeFar, { value: ink.fadeFar });

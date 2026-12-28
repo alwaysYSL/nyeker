@@ -1,10 +1,13 @@
 {
   "name": "nyeker",
   "version": "0.0.1",
-  "description": "Nyeker: balap lari 100 meter (mockup visual)",
-  "scripts": {},
+  "description": "Nyeker: balap lari 100 meter (prototipe)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "balance": "node scripts/balance.mjs"
+  },
   "license": "UNLICENSED",
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
     "@fontsource/anton": "^6.0.1",
     "@fontsource/permanent-marker": "^6.0.0",
