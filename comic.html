@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Nyeker mockup · alternatif 2 komik</title>
+<style>
+@font-face { font-family: Anton; src: url(fonts/anton.woff2) format("woff2"); }
+@font-face { font-family: Marker; src: url(fonts/marker.woff2) format("woff2"); }
+:root { --ink: #1d1220; --cream: #fbf1dc; --org: #ff8a1f; --yel: #ffd23a; --red: #e8331f; --cyan: #3fd6ff; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "Noto Sans", sans-serif; color: var(--ink); }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+.abs { position: absolute; }
+.sfx { font-family: Marker, Anton, cursive; text-transform: uppercase; color: var(--yel); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill;
+  text-shadow: 4px 4px 0 var(--red), 6px 6px 0 var(--ink); line-height: .9; white-space: nowrap; }
+.bubble { background: #fff; border: 3px solid var(--ink); border-radius: 50% / 45%; padding: 8px 16px; font-family: Marker, cursive; font-size: 15px; text-align: center;
+  white-space: nowrap; box-shadow: 3px 3px 0 var(--ink); }
+.bubble::after { content: ""; position: absolute; width: 18px; height: 18px; background: #fff; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink);
+  bottom: -11px; left: var(--tail, 30%); transform: rotate(45deg) skew(12deg, 12deg); }
+.bubble.shout { border-radius: 4px; clip-path: polygon(0 12%, 8% 0, 22% 10%, 38% 0, 52% 12%, 68% 0, 82% 10%, 100% 4%, 94% 30%, 100% 55%, 92% 76%, 100% 100%, 78% 90%, 60% 100%, 44% 88%, 28% 100%, 14% 88%, 0 96%, 6% 70%, 0 46%, 6% 26%);
+  padding: 12px 20px; }
+.cap { background: var(--yel); border: 3px solid var(--ink); padding: 4px 10px; font-weight: 900; font-size: 12px; box-shadow: 3px 3px 0 var(--ink); }
+.cap b { font-family: Anton; font-weight: 400; font-size: 15px; letter-spacing: .5px; }
+.note { font-family: Marker, cursive; font-size: 14px; color: var(--ink); background: rgba(255,255,255,.85); border: 2px solid var(--ink); padding: 2px 8px; transform: rotate(-3deg); white-space: nowrap; }
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<script type="module" src="src2/main2.js"></script>
+</body>
+</html>
