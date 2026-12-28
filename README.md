@@ -16,6 +16,9 @@ jalanan. Gaya visual alt3: karakter dan dunia arsiran komik, UI ala Persona.
 
 Alur: menu → perkenalan lawan (VS + perbandingan stats) → garis start → hitungan
 (SATU, DUA, TIGA) → lari → slow-mo di 7 meter terakhir → hasil + pesan bandar.
+Layar hasil muncul begitu pelari pertama menyentuh garis finis. Kalau Kilat menang,
+sisa lari Bongkeng disimulasikan instan untuk mendapat waktunya; kalau Kilat kalah,
+waktunya tertulis "BELUM FINIS" dan selisihnya diperkirakan dari sisa jarak.
 
 Cuplikan layar ada di `docs/prototipe/` (`game-1-menu.png` sampai `game-7-result.png`).
 
@@ -41,9 +44,35 @@ mengejek, dan jendela ritme mengecil tergantung Mental.
 - Duit jalanan (awal 500rb) dan rekor waktu tersimpan di `localStorage` (`nyeker.*`).
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
-Parameter URL untuk pengujian: `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
+Parameter URL untuk pengujian: `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
 perkenalan lawan), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
 render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
+
+### Performa
+
+Target 60 fps di HP. Teknik yang dipakai (semuanya tanpa mengubah tampilan):
+
+- **Satu pass adegan (MRT).** Warna dan normal untuk garis tinta ditulis sekaligus ke dua
+  target. Dulu adegan digambar dua kali (pass normal + pass warna).
+- **Target 8 bit.** Warna disimpan sRGB 8 bit, normal 8 bit (dulu half-float), jadi
+  bandwidth memori pass tinta turun separuh.
+- **Karakter dipanggang** (`src2/bake.js`): ±64 bagian tubuh + cangkang outline per
+  karakter jadi 4-6 SkinnedMesh dengan skinning kaku (satu tulang per vertex). Rig dan
+  animasi tidak berubah.
+- **Penonton per potongan 12 m** dengan frustum culling dan 3 tingkat detail menurut
+  jarak (dikoreksi FOV kamera). Baris terdepan digambar duluan supaya baris belakang
+  ditolak uji depth.
+- **Benda statis digabung** (tiang spanduk, lengan lampu, motor, kabel) dan matriks dunia
+  statis tidak dihitung ulang tiap frame.
+- **Shader:** lampu titik/sorot dilewati kalau pikselnya di luar jangkauan; arsiran
+  dilewati di area terang (turunan layar diambil sekali di awal).
+- **HUD:** DOM hanya ditulis kalau nilainya berubah; bilah dan penanda bergerak dengan
+  `transform`; lingkaran ritme jadi lapisan composited.
+- **Audio:** satu buffer noise bersama, riuh penonton hanya dijadwalkan ulang saat levelnya berubah.
+
+Di adegan lari (pengukuran di renderer perangkat lunak, jadi angka mutlaknya tidak
+mewakili HP): draw call 664 → 67, segitiga 1,10 juta → 0,38 juta, waktu frame turun
+±43%, waktu JavaScript render ±50%.
 
 ### Tes dan balance
 
@@ -118,7 +147,8 @@ scripts/balance.mjs cek peluang menang per tingkat skill
 src/main.js         adegan & UI alternatif 1 (+ mode ?style=comic)
 src/scene.js        arena gang malam/siang: jalan, rumah, tiang listrik, penonton, lampu
 src/character.js    karakter versi 1 (rig sendi + pose)
-src2/comic.js       material arsiran + pass garis tinta (deteksi tepi depth/normal)
+src2/comic.js       material arsiran + pass garis tinta (MRT warna+normal, deteksi tepi depth/normal)
+src2/bake.js        panggang karakter jadi beberapa SkinnedMesh (hemat draw call)
 src2/character2.js  karakter versi 2: bentuk anatomis, wajah ekspresif, jersey bertekstur
 src2/main2.js       adegan & UI alternatif 2
 vendor/three/       three.js 0.188 (MIT)

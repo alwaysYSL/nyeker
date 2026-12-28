@@ -27,54 +27,98 @@ export const HATCH = {
   uCrowdHype: { value: 0 }, // 0 = diam, 1 = bersorak heboh
 };
 
-// Kode goyang penonton (instanced). Dipakai juga oleh material outline & normal.
+// Kode goyang penonton. Tiap orang punya atribut crowdSeed (dipakai juga oleh cangkang outline).
+const BOB_DECL = "uniform float uTime, uCrowdHype;\nattribute float crowdSeed;\n";
 export const BOB_VERTEX = `
-  #ifdef USE_INSTANCING
-    float bobSeed = float(gl_InstanceID);
-    transformed.y += uCrowdHype * abs(sin(uTime * (7.0 + mod(bobSeed, 5.0)) + bobSeed * 1.7)) * 0.09;
-  #endif`;
+  transformed.y += uCrowdHype * abs(sin(uTime * (7.0 + mod(crowdSeed, 5.0)) + crowdSeed * 1.7)) * 0.09;`;
 
-export function addBob(mat) {
+function chain(mat, key, fn) {
   const prev = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh, r) => {
-    if (prev) prev(sh, r);
-    sh.uniforms.uTime = HATCH.uTime;
-    sh.uniforms.uCrowdHype = HATCH.uCrowdHype;
-    if (!sh.vertexShader.includes("uniform float uCrowdHype")) sh.vertexShader = "uniform float uTime, uCrowdHype;\n" + sh.vertexShader;
-    sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>" + BOB_VERTEX);
+  mat.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
+    fn(sh, r);
   };
-  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : "";
-  mat.customProgramCacheKey = () => key + "|bob";
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => prevKey() + "|" + key;
   return mat;
 }
 
-function inject(mat, bob) {
+export function addBob(mat) {
+  return chain(mat, "bob", (sh) => {
+    sh.uniforms.uTime = HATCH.uTime;
+    sh.uniforms.uCrowdHype = HATCH.uCrowdHype;
+    sh.vertexShader = BOB_DECL + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>" + BOB_VERTEX);
+  });
+}
+
+// Skinning kaku: tiap vertex ikut tepat satu tulang (bobot 1), jadi cukup ambil satu matriks.
+// Dipakai karakter yang dipanggang jadi satu SkinnedMesh (lihat bake.js).
+export function rigidSkin(mat) {
+  return chain(mat, "rigid", (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <skinbase_vertex>", "mat4 boneMatX = getBoneMatrix( skinIndex.x );")
+      .replace("#include <skinning_vertex>", "transformed = ( bindMatrixInverse * ( boneMatX * ( bindMatrix * vec4( transformed, 1.0 ) ) ) ).xyz;")
+      .replace("#include <skinnormal_vertex>", "objectNormal = ( bindMatrixInverse * ( boneMatX * ( bindMatrix * vec4( objectNormal, 0.0 ) ) ) ).xyz;");
+  });
+}
+
+// Lampu titik & sorot hanya dihitung kalau memang mengenai piksel ini. Di luar jarak
+// (distance) atau di luar kerucut, kontribusinya nol, jadi hasilnya sama persis.
+const LIGHTS_CULLED = (() => {
+  let s = THREE.ShaderChunk.lights_fragment_begin;
+  const RE = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+  // titik: lewati seluruh perhitungan kalau di luar jarak
+  let a = s.indexOf("for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {");
+  let g = s.indexOf("getPointLightInfo(", a);
+  let b = s.indexOf(RE, g) + RE.length;
+  if (a < 0 || g < 0 || b < RE.length) throw new Error("lights_fragment_begin berubah (point)");
+  s = s.slice(0, g) +
+    "if ( pointLight.distance <= 0.0 || distance( pointLight.position, geometryPosition ) < pointLight.distance ) {\n\t\t" +
+    s.slice(g, b) + "\n\t\t}" + s.slice(b);
+  // sorot: getSpotLightInfo sudah bercabang; lewati RE_Direct kalau tidak kena
+  a = s.indexOf("for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {");
+  b = s.indexOf(RE, a);
+  if (a < 0 || b < 0) throw new Error("lights_fragment_begin berubah (spot)");
+  s = s.slice(0, b) + "if ( directLight.visible ) " + s.slice(b);
+  return s;
+})();
+
+function inject(mat, bob, hatchAttr) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, HATCH);
-    sh.vertexShader = sh.vertexShader
-      .replace("void main() {", "uniform float uTime, uCrowdHype;\nvarying vec3 vHatchP;\nvarying vec3 vHatchN;\nvoid main() {")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHatchP = transformed; vHatchN = objectNormal;" + (bob ? BOB_VERTEX : ""));
+    const src = hatchAttr ? "vHatchP = hatchPos; vHatchN = hatchNormal;" : "vHatchP = transformed; vHatchN = objectNormal;";
+    sh.vertexShader = (bob ? BOB_DECL : "") + (hatchAttr ? "attribute vec3 hatchPos;\nattribute vec3 hatchNormal;\n" : "") + sh.vertexShader
+      .replace("void main() {", "varying vec3 vHatchP;\nvarying vec3 vHatchN;\nvoid main() {")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + src + (bob ? BOB_VERTEX : ""));
     sh.fragmentShader = sh.fragmentShader
+      .replace("#include <lights_fragment_begin>", LIGHTS_CULLED)
       .replace(
         "void main() {",
         `uniform float uHatchSize, uExposure, uT1, uT2; uniform vec3 uInk, uShadowTint;
         varying vec3 vHatchP; varying vec3 vHatchN;
-        float lineAA(float u) {
-          float fw = fwidth(u);
+        // fw = lebar garis di layar (fwidth), dihitung dari turunan yang diambil di awal main()
+        float lineAA(float u, float fw) {
           float d = abs(fract(u + 0.5) - 0.5);
           float l = 1.0 - smoothstep(0.17 - fw, 0.17 + fw, d);
           return l * (1.0 - smoothstep(0.18, 0.42, fw)); // pudar kalau terlalu rapat di layar
         }
-        float hatch(vec2 p, float dir) {
-          float wob = sin(p.y * 9.0 + p.x * 3.0) * 0.18;
-          return lineAA((p.x + dir * p.y) / uHatchSize + wob);
+        float hatch(vec2 p, vec2 dx, vec2 dy, float dir) {
+          float arg = p.y * 9.0 + p.x * 3.0;
+          float dw = cos(arg) * 0.18;
+          float ux = (dx.x + dir * dx.y) / uHatchSize + dw * (dx.y * 9.0 + dx.x * 3.0);
+          float uy = (dy.x + dir * dy.y) / uHatchSize + dw * (dy.y * 9.0 + dy.x * 3.0);
+          return lineAA((p.x + dir * p.y) / uHatchSize + sin(arg) * 0.18, abs(ux) + abs(uy));
         }
-        float tri(float dir) {
-          vec3 w = pow(abs(normalize(vHatchN)), vec3(4.0));
-          w /= (w.x + w.y + w.z + 1e-4);
-          return hatch(vHatchP.yz, dir) * w.x + hatch(vHatchP.xz, dir) * w.y + hatch(vHatchP.xy, dir) * w.z;
+        float tri(float dir, vec3 w, vec3 dPx, vec3 dPy) {
+          float h = 0.0;
+          if (w.x > 0.001) h += hatch(vHatchP.yz, dPx.yz, dPy.yz, dir) * w.x;
+          if (w.y > 0.001) h += hatch(vHatchP.xz, dPx.xz, dPy.xz, dir) * w.y;
+          if (w.z > 0.001) h += hatch(vHatchP.xy, dPx.xy, dPy.xy, dir) * w.z;
+          return h;
         }
-        void main() {`,
+        void main() {
+          // turunan diambil sekali di alur seragam, supaya arsiran boleh dilewati di daerah terang
+          vec3 hatchDx = dFdx(vHatchP), hatchDy = dFdy(vHatchP);`,
       )
       .replace(
         "#include <opaque_fragment>",
@@ -85,22 +129,29 @@ function inject(mat, bob) {
           float shade = lumL / (lumB * uExposure);
           float a1 = 1.0 - smoothstep(uT1 - 0.06, uT1 + 0.06, shade);
           float a2 = 1.0 - smoothstep(uT2 - 0.06, uT2 + 0.06, shade);
-          float h = max(tri(1.0) * a1, tri(-1.0) * a2);
+          float h = 0.0;
+          if (a1 > 0.0) {
+            vec3 w = pow(abs(normalize(vHatchN)), vec3(4.0));
+            w /= (w.x + w.y + w.z + 1e-4);
+            h = tri(1.0, w, hatchDx, hatchDy) * a1;
+            if (a2 > 0.0) h = max(h, tri(-1.0, w, hatchDx, hatchDy) * a2);
+          }
           vec3 c = gl_FragColor.rgb;
           c = mix(c, c * uShadowTint, a1 * 0.7);
           gl_FragColor.rgb = mix(c, uInk, h * 0.8);
         }`,
       );
   };
-  mat.customProgramCacheKey = () => "comic-hatch" + (bob ? "-bob" : "");
+  mat.customProgramCacheKey = () => "comic-hatch" + (bob ? "-bob" : "") + (hatchAttr ? "-attr" : "");
   mat.userData.comic = true;
   return mat;
 }
 
 const cache = new Map();
-export function comicMat({ color = 0xffffff, map = null, vertexColors = false, bob = false } = {}) {
-  const key = `${color}|${map ? map.uuid : ""}|${vertexColors}|${bob}`;
-  if (!cache.has(key)) cache.set(key, inject(new THREE.MeshToonMaterial({ color, map, vertexColors, gradientMap: grad }), bob));
+// hatchAttr: posisi/normal untuk arsiran diambil dari atribut (karakter yang dipanggang)
+export function comicMat({ color = 0xffffff, map = null, vertexColors = false, bob = false, hatchAttr = false } = {}) {
+  const key = `${color}|${map ? map.uuid : ""}|${vertexColors}|${bob}|${hatchAttr}`;
+  if (!cache.has(key)) cache.set(key, inject(new THREE.MeshToonMaterial({ color, map, vertexColors, gradientMap: grad }), bob, hatchAttr));
   return cache.get(key);
 }
 
@@ -114,10 +165,71 @@ export function comicify(root) {
 }
 
 // ---- pass garis tinta ----
+//
+// Adegan digambar SEKALI ke dua target sekaligus (MRT): warna + normal. Pass tepi lalu
+// membaca warna, normal, dan depth. Objek tanpa permukaan padat (sprite, titik, garis,
+// cangkang outline) tidak menulis ke target normal, sama seperti pass normal terpisah dulu.
+const MRT_DECL = "layout(location = 1) out highp vec4 gNormalOut;\n";
+const MRT_BASIC_VERT = `
+  #if defined( USE_ENVMAP ) || defined( USE_SKINNING )
+    vMrtN = transformedNormal;
+  #else
+    vec3 mrtN = vec3( normal );
+    #ifdef USE_INSTANCING
+      mrtN = mat3( instanceMatrix ) * mrtN;
+    #endif
+    vMrtN = normalMatrix * mrtN;
+    #ifdef FLIP_SIDED
+      vMrtN = - vMrtN;
+    #endif
+  #endif`;
+
+function insertAtEnd(src, code) {
+  const end = src.lastIndexOf("}");
+  return src.slice(0, end) + code + "\n" + src.slice(end);
+}
+
+export function patchMRT(mat, mode) {
+  if (mat.userData.mrt) return;
+  mat.userData.mrt = mode;
+  if (mode === "skip" && (mat.blending === THREE.NoBlending || (mat.blending === THREE.NormalBlending && !mat.transparent))) {
+    // tulis alpha 0 ke target normal & campur supaya isinya tidak berubah; warna tetap sama (alpha 1)
+    mat.blending = THREE.CustomBlending;
+    mat.blendSrc = THREE.SrcAlphaFactor;
+    mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+  }
+  const basic = !("normalMap" in mat) || mat.isMeshBasicMaterial;
+  chain(mat, "mrt-" + mode, (sh) => {
+    let write;
+    if (mode === "skip") write = "gNormalOut = vec4( 0.0 );";
+    else if (basic) {
+      sh.vertexShader = "varying vec3 vMrtN;\n" + sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n" + MRT_BASIC_VERT);
+      sh.fragmentShader = "varying vec3 vMrtN;\n" + sh.fragmentShader;
+      write = `vec3 mrtNf = normalize( vMrtN );
+        #ifdef DOUBLE_SIDED
+          mrtNf *= gl_FrontFacing ? 1.0 : - 1.0;
+        #endif
+        gNormalOut = vec4( mrtNf * 0.5 + 0.5, 1.0 );`;
+    } else write = "gNormalOut = vec4( normalize( normal ) * 0.5 + 0.5, 1.0 );";
+    sh.fragmentShader = insertAtEnd(MRT_DECL + sh.fragmentShader, write);
+  });
+  mat.needsUpdate = true;
+}
+
+export function prepareMRT(root) {
+  root.traverse((o) => {
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    if (!mats.length) return;
+    const skip = o.isSprite || o.isPoints || o.isLine || o.userData.outline || mats[0].side === THREE.BackSide;
+    // cangkang digambar setelah benda padat supaya normal di belakangnya sudah tertulis
+    if (skip && o.isMesh) o.renderOrder = Math.max(o.renderOrder, 1);
+    for (const m of mats) patchMRT(m, skip ? "skip" : "normal");
+  });
+}
+
 export class InkRenderer {
   constructor(renderer) {
     this.r = renderer;
-    this.normalMat = addBob(new THREE.MeshNormalMaterial());
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
@@ -156,10 +268,14 @@ export class InkRenderer {
       transparent: true,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
+    this.quad.frustumCulled = false;
     this.quadScene = new THREE.Scene();
     this.quadScene.add(this.quad);
-    this.hiddenCache = new WeakMap();
-    this.normalBg = new THREE.Color(0.5, 0.5, 1.0);
+    this.prepared = new WeakSet();
+    this.clearC = new Float32Array(4);
+    this.clearN = new Float32Array([0.5, 0.5, 1.0, 1.0]);
+    this.clearD = new Float32Array([1]);
+    this.tmpC = new THREE.Color();
     this.resize();
   }
 
@@ -168,56 +284,51 @@ export class InkRenderer {
     const size = this.r.getDrawingBufferSize(new THREE.Vector2());
     if (this.size && this.size.equals(size)) return;
     this.size = size;
-    this.rtColor?.dispose();
-    this.rtNormal?.dispose();
+    this.rt?.dispose();
+    this.rt?.depthTexture?.dispose();
+    // 8 bit per kanal (warna disimpan sRGB) = separuh bandwidth target half-float
     const depth = new THREE.DepthTexture(size.x, size.y);
-    this.rtColor = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthTexture: depth });
-    this.rtNormal = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
+    this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { count: 2, type: THREE.UnsignedByteType, depthTexture: depth });
+    this.rt.textures[0].colorSpace = THREE.SRGBColorSpace;
     const u = this.mat.uniforms;
-    u.tC.value = this.rtColor.texture;
-    u.tN.value = this.rtNormal.texture;
+    u.tC.value = this.rt.textures[0];
+    u.tN.value = this.rt.textures[1];
     u.tD.value = depth;
     u.res.value.copy(size);
   }
 
-  // Objek yang disembunyikan saat pass normal (sprite, garis, titik, cangkang outline).
-  // Disimpan per adegan; panggil invalidate(scene) kalau isi adegan berubah.
-  hiddenFor(scene) {
-    let list = this.hiddenCache.get(scene);
-    if (!list) {
-      list = [];
-      scene.traverse((o) => { if (o.isSprite || o.isLine || o.isPoints || o.userData.outline) list.push(o); });
-      this.hiddenCache.set(scene, list);
-    }
-    return list;
-  }
-
+  // Siapkan material adegan untuk MRT. Panggil lagi kalau ada objek baru ditambahkan.
   invalidate(scene) {
-    this.hiddenCache.delete(scene);
+    this.prepared.delete(scene);
   }
 
   render(scene, camera) {
     const r = this.r;
+    if (!this.prepared.has(scene)) {
+      prepareMRT(scene);
+      this.prepared.add(scene);
+    }
     this.mat.uniforms.near.value = camera.near;
     this.mat.uniforms.far.value = camera.far;
-    const hidden = this.hiddenFor(scene).filter((o) => o.visible);
-    hidden.forEach((o) => (o.visible = false));
     const bg = scene.background;
-    const fog = scene.fog;
-    scene.background = this.normalBg;
-    scene.fog = null;
-    scene.overrideMaterial = this.normalMat;
-    r.setRenderTarget(this.rtNormal);
-    r.clear();
+    const autoClear = r.autoClear;
+    scene.background = null;
+    r.autoClear = false;
+    r.setRenderTarget(this.rt);
+    // bersihkan tiap target dengan nilainya sendiri (warna langit, normal "menghadap kamera", depth)
+    const gl = r.getContext();
+    r.state.buffers.color.setMask(true);
+    r.state.buffers.depth.setMask(true);
+    if (bg && bg.isColor) {
+      bg.getRGB(this.tmpC, THREE.ColorManagement.workingColorSpace);
+      this.clearC.set([this.tmpC.r, this.tmpC.g, this.tmpC.b, 1]);
+    } else this.clearC.fill(0);
+    gl.clearBufferfv(gl.COLOR, 0, this.clearC);
+    gl.clearBufferfv(gl.COLOR, 1, this.clearN);
+    gl.clearBufferfv(gl.DEPTH, 0, this.clearD);
     r.render(scene, camera);
-    scene.overrideMaterial = null;
     scene.background = bg;
-    scene.fog = fog;
-    hidden.forEach((o) => (o.visible = true));
-    r.setRenderTarget(this.rtColor);
-    r.setClearColor(0x000000, 0);
-    r.clear();
-    r.render(scene, camera);
+    r.autoClear = autoClear;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);
   }

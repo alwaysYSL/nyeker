@@ -1,8 +1,9 @@
 // Nyeker: prototipe balapan. Satu balapan lawan Bongkeng di Gang Mawar.
 import * as THREE from "three";
-import { buildArena, updateGlowPoints } from "../src/scene.js";
+import { buildArena, updateGlowPoints, updateCrowdLOD } from "../src/scene.js";
 import { comicify, comicMat, InkRenderer, HATCH } from "../src2/comic.js";
 import { createCharacter2, setPose2 } from "../src2/character2.js";
+import { bakeCharacter } from "../src2/bake.js";
 import * as R from "./race.js";
 import { animate, posesFor } from "./anim.js";
 import { sfx } from "./audio.js";
@@ -49,7 +50,8 @@ sfx.setEnabled(soundOn);
 
 // ---------- renderer & dunia ----------
 const canvas = $("scene");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+// alpha/stencil mati: kanvas selalu tertutup penuh, stencil tidak dipakai (hemat memori & bandwidth)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -72,6 +74,7 @@ scene.add(heroKey, heroRim, heroRim.target);
 
 function makeRunner(outfit, x) {
   const ch = createCharacter2(outfit, { expression: "grit" });
+  bakeCharacter(ch);
   ch.position.set(x, 0, 0.3);
   scene.add(ch);
   return { ch, poses: posesFor(ch) };
@@ -79,6 +82,7 @@ function makeRunner(outfit, x) {
 const K = makeRunner("kilat", LANE.k);
 const B = makeRunner("bongkeng", LANE.b);
 const starter = createCharacter2("starter", { expression: "shout" });
+bakeCharacter(starter);
 setPose2(starter, "flag");
 starter.position.set(1.75, 0, -1.6);
 starter.rotation.y = -0.5;
@@ -87,6 +91,15 @@ cloth.material.side = THREE.DoubleSide;
 cloth.position.set(0.28, 0, 0);
 starter.userData.joints.handR.add(cloth);
 scene.add(starter);
+
+// Dunia statis (jalan, rumah, penonton, lampu): matriksnya dihitung sekali saja,
+// tidak ditelusuri ulang tiap frame.
+const world = scene.userData.group;
+world.updateMatrixWorld(true);
+world.traverse((o) => {
+  o.matrixAutoUpdate = false;
+  o.matrixWorldAutoUpdate = false;
+});
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
 let ink = null;
@@ -124,7 +137,7 @@ const G = {
   goReal: 0,
   timeScale: 1,
   slowmo: false,
-  finishedReal: null,
+  firstFinish: null,
   k: null,
   b: null,
   aiRt: 0,
@@ -144,7 +157,7 @@ function resetRace() {
   G.raceT = 0;
   G.timeScale = 1;
   G.slowmo = false;
-  G.finishedReal = null;
+  G.firstFinish = null;
   G.tauntDone = false;
   G.stepIdx = { k: 0, b: 0 };
   G.leanT = { k: 0, b: 0 };
@@ -447,7 +460,22 @@ document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click
 function finishRace(dq = false) {
   const k = G.k;
   const b = G.b;
-  const win = !dq && k.time !== null && (b.time === null || k.time < b.time);
+  // Hasil langsung keluar begitu pelari pertama menyentuh garis.
+  // Bongkeng belum finis: sisa larinya disimulasikan sampai garis (simulasi murni, instan).
+  // Kilat belum finis: waktunya diperkirakan dari sisa jarak dan kecepatan saat itu.
+  let kt = k.time;
+  let bt = b.time;
+  if (!dq && kt !== null && bt === null) {
+    let t = G.raceT;
+    for (let i = 0; i < 20 * 120 && b.time === null; i++) {
+      t += SUB;
+      R.stepAI(b, SUB, t);
+    }
+    bt = b.time;
+  }
+  const kEst = !dq && kt === null;
+  if (kEst) kt = G.raceT + Math.max(0, R.DISTANCE - k.pos - R.chestOffset(k)) / Math.max(k.v, 1);
+  const win = !dq && k.time !== null && (bt === null || k.time < bt);
   G.outcome = dq ? "dq" : win ? "win" : "lose";
   money += win ? BET : -BET;
   store.save("money", money);
@@ -460,9 +488,9 @@ function finishRace(dq = false) {
   const rows = dq
     ? [["STATUS", "CURI START 2X"], ["DUIT JALANAN", `-${BET}RB`, true]]
     : [
-      ["WAKTU", `${f(k.time)} DTK`],
-      ["BONGKENG", `${f(b.time)} DTK`],
-      ["SELISIH", `${f(Math.abs(k.time - b.time))} DTK`],
+      ["WAKTU", kEst ? "BELUM FINIS" : `${f(kt)} DTK`],
+      ["BONGKENG", `${f(bt)} DTK`],
+      ["SELISIH", `${f(Math.abs(kt - bt))} DTK`],
       ["REAKSI START", `${Math.round(k.reaction * 1000)} MS`],
       ["RITME PAS", `${k.counts.perfect}/${total} · COMBO ${k.bestCombo}`],
       ["DUIT JALANAN", `${win ? "+" : "-"}${BET}RB`, true],
@@ -566,47 +594,70 @@ function updateCamera(dt, time) {
 }
 
 // ---------- HUD ----------
+// DOM hanya disentuh kalau nilainya berubah; bilah & penanda digeser dengan transform
+// (tidak memicu layout ulang).
 const stamEls = [];
 for (let i = 0; i < 10; i++) {
   const s = document.createElement("i");
   $("stamina").appendChild(s);
   stamEls.push(s);
 }
+const H = {
+  dist: $("dist").firstChild, prog: $("prog-fill"), mkK: $("mk-k"), mkB: $("mk-b"), speed: $("speed-v"), delta: $("delta"),
+  progIn: $("prog-fill").firstChild, gas: $("gas-btn"), hype: $("hype-fill"), ring: $("ring-approach"), target: $("ring-target"), combo: $("combo"), progress: $("progress"),
+  last: new Map(), progW: 0,
+};
+function put(key, v, apply) {
+  if (H.last.get(key) === v) return;
+  H.last.set(key, v);
+  apply(v);
+}
+function measureHud() {
+  H.progW = H.progress.clientWidth;
+  H.last.clear();
+}
+window.addEventListener("resize", () => requestAnimationFrame(measureHud));
 
 function updateHud() {
   const k = G.k;
   const b = G.b;
-  $("dist").firstChild.nodeValue = String(Math.min(100, Math.floor(k.pos)));
-  $("prog-fill").style.width = `${Math.min(100, k.pos)}%`;
-  $("mk-k").style.left = `${Math.min(100, k.pos)}%`;
-  $("mk-b").style.left = `${Math.min(100, b.pos)}%`;
-  $("speed-v").textContent = (k.v * 3.6).toFixed(1).replace(".", ",");
+  if (!H.progW) measureHud();
+  const pk = Math.min(100, k.pos);
+  const pb = Math.min(100, b.pos);
+  put("dist", Math.min(100, Math.floor(k.pos)), (v) => (H.dist.nodeValue = String(v)));
+  put("prog", Math.round(pk * 10) / 10, (v) => {
+    H.prog.style.transform = `translateX(${v - 100}%)`;
+    H.progIn.style.transform = `translateX(${100 - v}%)`;
+  });
+  put("mkK", Math.round(pk * H.progW) / 100, (v) => (H.mkK.style.transform = `translateX(${v}px)`));
+  put("mkB", Math.round(pb * H.progW) / 100, (v) => (H.mkB.style.transform = `translateX(${v}px)`));
+  put("speed", (k.v * 3.6).toFixed(1).replace(".", ","), (v) => (H.speed.textContent = v));
   const gap = b.pos - k.pos;
-  const d = $("delta");
+  let dtxt = "";
   if (k.started && Math.abs(gap) > 0.05) {
     const secs = Math.abs(gap) / Math.max(k.v, 1);
-    d.textContent = `${gap > 0 ? "TERTINGGAL" : "UNGGUL"} ${secs.toFixed(2).replace(".", ",")} DTK`;
-    d.classList.toggle("ahead", gap < 0);
-  } else d.textContent = "";
+    dtxt = `${gap > 0 ? "TERTINGGAL" : "UNGGUL"} ${secs.toFixed(2).replace(".", ",")} DTK`;
+  }
+  put("delta", dtxt, (v) => (H.delta.textContent = v));
+  put("ahead", gap < 0, (v) => H.delta.classList.toggle("ahead", v));
   const segs = Math.ceil(k.stamina * 10);
-  stamEls.forEach((s, i) => { s.className = i < segs ? (k.stamina < 0.25 ? "low" : "on") : ""; });
-  const gb = $("gas-btn");
-  gb.classList.toggle("on", G.gasHeld && k.stamina > 0.02 && k.started);
-  gb.classList.toggle("empty", k.stamina <= 0.02);
-  $("hype-fill").style.width = `${Math.round(G.hype * 100)}%`;
-  const ap = $("ring-approach");
+  const low = k.stamina < 0.25;
+  put("stam", segs * 2 + (low ? 1 : 0), () => stamEls.forEach((s, i) => { s.className = i < segs ? (low ? "low" : "on") : ""; }));
+  put("gasOn", G.gasHeld && k.stamina > 0.02 && k.started, (v) => H.gas.classList.toggle("on", v));
+  put("gasEmpty", k.stamina <= 0.02, (v) => H.gas.classList.toggle("empty", v));
+  put("hype", Math.round(G.hype * 100), (v) => (H.hype.style.transform = `scaleX(${v / 100})`));
   if (k.started && k.time === null) {
     const frac = k.phase - Math.floor(k.phase);
-    const s = 1 + (1 - frac) * 1.5;
-    ap.style.transform = `scale(${s})`;
-    ap.style.opacity = String(Math.min(1, 0.35 + frac));
-  } else ap.style.opacity = "0";
-  $("ring-target").classList.toggle("taunt", k.taunt > 0);
-  $("combo").textContent = k.combo >= 3 ? `RITME x${k.combo}` : "";
+    H.ring.style.transform = `scale(${((1 + (1 - frac) * 1.5) / 2.5).toFixed(4)})`;
+    put("ringO", Math.min(1, 0.35 + frac).toFixed(2), (v) => (H.ring.style.opacity = v));
+  } else put("ringO", "0", (v) => (H.ring.style.opacity = v));
+  put("taunt", k.taunt > 0, (v) => H.target.classList.toggle("taunt", v));
+  put("combo", k.combo >= 3 ? `RITME x${k.combo}` : "", (v) => (H.combo.textContent = v));
 }
 
 // ---------- loop ----------
 const SUB = 1 / 120;
+const HUD_MODES = new Set(["set", "count", "race", "falsestart"]);
 function simulate(dtSim) {
   const k = G.k;
   const b = G.b;
@@ -622,6 +673,7 @@ function simulate(dtSim) {
       if (ev.type === "finish") onFinish("k");
     }
     for (const ev of R.stepAI(b, h, G.raceT)) if (ev.type === "finish") onFinish("b");
+    if (G.firstFinish !== null) break;
   }
   // otomatis start kalau pemain terlalu lama menahan setelah TIGA
   if (!k.started && G.raceT > 1.5) launchPlayer(1.5);
@@ -632,7 +684,7 @@ function onFinish(who) {
     sfx.roar();
     G.shake = 0.25;
   }
-  if (G.k.time !== null && G.b.time !== null && G.finishedReal === null) G.finishedReal = 0;
+  if (G.firstFinish === null) G.firstFinish = who;
 }
 
 function update(dt, time, render = true) {
@@ -663,17 +715,10 @@ function update(dt, time, render = true) {
     }
     simulate(dt * G.timeScale);
     G.lastSimWall = performance.now();
-    if (G.finishedReal !== null) {
-      G.finishedReal += dt;
-      if (G.finishedReal > 0.9) G.timeScale = Math.min(1, G.timeScale + dt * 1.5);
-      if (G.finishedReal > 2.0) finishRace(false);
-    }
+    if (G.firstFinish !== null) finishRace(false);
     // langkah kaki
-    for (const [key, r, loud] of [["k", k, 1], ["b", b, 0.55]]) {
-      const si = Math.floor(r.phase * 2);
-      if (r.started && si > G.stepIdx[key] && r.v > 1) sfx.step(loud * Math.min(1, r.v / 6));
-      G.stepIdx[key] = si;
-    }
+    footstep("k", k, 1);
+    footstep("b", b, 0.55);
     // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
     const F = G.fps;
     if (!F.checked && G.raceT > 0.5) {
@@ -718,8 +763,14 @@ function update(dt, time, render = true) {
   sun.target.position.set(0, 0, mid);
 
   updateCamera(dt, time);
-  if (["set", "count", "race", "falsestart"].includes(G.mode)) updateHud();
+  if (HUD_MODES.has(G.mode)) updateHud();
   if (render) draw();
+}
+
+function footstep(key, r, loud) {
+  const si = Math.floor(r.phase * 2);
+  if (r.started && si > G.stepIdx[key] && r.v > 1) sfx.step(loud * Math.min(1, r.v / 6));
+  G.stepIdx[key] = si;
 }
 
 function animateRunner(R_, r, key, dt, time) {
@@ -737,6 +788,7 @@ function animateRunner(R_, r, key, dt, time) {
 
 function draw() {
   updateGlowPoints(camera, renderer.getDrawingBufferSize(tmpV2).y);
+  updateCrowdLOD(scene, camera);
   if (QUALITY[quality].ink && ink) ink.render(scene, camera);
   else renderer.render(scene, camera);
 }
@@ -744,11 +796,25 @@ const tmpV2 = new THREE.Vector2();
 
 let last = performance.now();
 let clock = 0;
+// ?fps=1: tampilkan FPS rata-rata dan frame terlambat (> 20 ms) tiap setengah detik
+const fpsEl = params.has("fps") ? document.body.appendChild(Object.assign(document.createElement("div"), { id: "fps" })) : null;
+const fpsStat = { n: 0, t: 0, slow: 0, worst: 0 };
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = now - last;
+  const dt = Math.min(0.05, raw / 1000);
   last = now;
   clock += dt;
   update(dt, clock);
+  if (fpsEl) {
+    fpsStat.n++;
+    fpsStat.t += raw;
+    if (raw > 20) fpsStat.slow++;
+    fpsStat.worst = Math.max(fpsStat.worst, raw);
+    if (fpsStat.t > 500) {
+      fpsEl.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} FPS · terlambat ${fpsStat.slow} · terlama ${Math.round(fpsStat.worst)} ms · ${QUALITY[quality].label}`;
+      Object.assign(fpsStat, { n: 0, t: 0, slow: 0, worst: 0 });
+    }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -763,6 +829,12 @@ else draw();
 if (DEBUG) {
   window.__nyeker = {
     G,
+    THREE,
+    scene,
+    renderer,
+    camera,
+    get ink() { return ink; },
+    draw,
     act,
     rightDown,
     rightUp,
