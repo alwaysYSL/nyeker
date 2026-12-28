@@ -18,6 +18,14 @@ function ac() {
   return ctx;
 }
 
+// Satu buffer noise bersama (2 dtk); tiap bunyi memutar potongan acak darinya,
+// jadi tidak ada alokasi & pengisian buffer baru setiap langkah kaki.
+let sharedNoise = null;
+function noise(a) {
+  if (!sharedNoise) sharedNoise = noiseBuffer(a, 2);
+  return sharedNoise;
+}
+
 function noiseBuffer(a, seconds) {
   const b = a.createBuffer(1, a.sampleRate * seconds, a.sampleRate);
   const d = b.getChannelData(0);
@@ -47,7 +55,7 @@ function burst({ dur = 0.08, vol = 0.2, freq = 900, q = 1, start = 0 }) {
   if (!a || !enabled) return;
   const t0 = a.currentTime + start;
   const src = a.createBufferSource();
-  src.buffer = noiseBuffer(a, dur + 0.05);
+  src.buffer = noise(a);
   const f = a.createBiquadFilter();
   f.type = "bandpass";
   f.frequency.value = freq;
@@ -56,7 +64,7 @@ function burst({ dur = 0.08, vol = 0.2, freq = 900, q = 1, start = 0 }) {
   g.gain.setValueAtTime(vol, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   src.connect(f).connect(g).connect(master);
-  src.start(t0);
+  src.start(t0, Math.random() * (2 - dur - 0.05), dur + 0.05);
 }
 
 let voice = null;
@@ -81,8 +89,10 @@ export const sfx = {
   },
   // riuh penonton terus-menerus; level 0..1
   crowdLevel(level) {
-    const a = ac();
-    if (!a) return;
+    // dipanggil tiap frame: jangan bangunkan AudioContext sebelum ada sentuhan pertama,
+    // dan hanya jadwalkan perubahan kalau levelnya memang berubah
+    if (!ctx || ctx.state !== "running") return;
+    const a = ctx;
     if (!crowd) {
       const src = a.createBufferSource();
       src.buffer = noiseBuffer(a, 3);
@@ -98,6 +108,9 @@ export const sfx = {
       crowd = { g, f };
     }
     const v = enabled ? 0.02 + level * 0.2 : 0;
+    if (crowd.v !== undefined && Math.abs(crowd.v - v) < 0.002 && Math.abs(crowd.level - level) < 0.01) return;
+    crowd.v = v;
+    crowd.level = level;
     crowd.g.gain.setTargetAtTime(v, a.currentTime, 0.25);
     crowd.f.frequency.setTargetAtTime(600 + level * 900, a.currentTime, 0.3);
   },
