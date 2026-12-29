@@ -1,7 +1,7 @@
 // Siklus langkah: halus, menyambung, dan kaki menapak dengan benar.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { legAngles, footHeight, pelvisHeight, STANCE, displayPhase } from "../game/gait.js";
+import { legAngles, footHeight, pelvisHeight, STANCE, displayPhase, armSwing } from "../game/gait.js";
 
 const N = 400;
 
@@ -55,4 +55,18 @@ test("ketukan rata: kaki berayun rata, tidak pernah mundur, menapak saat diketuk
   const mean = speeds.reduce((a, b) => a + b) / speeds.length;
   assert.ok(Math.abs(mean - 2.5) < 0.1, "rata-rata " + mean);
   assert.ok(Math.min(...speeds) > 0.8 && Math.max(...speeds) < 4.5, `tersendat: ${Math.min(...speeds).toFixed(2)}..${Math.max(...speeds).toFixed(2)}`);
+});
+
+test("ayunan lengan: tangan tidak pernah lewat ke belakang kepala dan tidak menyilang badan", () => {
+  for (const power of [0, 0.5, 1]) {
+    for (let v = -1; v <= 1.001; v += 0.1) {
+      for (const lean of [0.25, 0.9]) {
+        const a = armSwing(v, { power, lean });
+        const upper = a.shoulder - lean; // terhadap arah tegak
+        assert.ok(upper < 1.0 && upper > -1.6, "lengan atas " + upper);
+        assert.ok(upper + a.elbow < 2.65, "lengan bawah menekuk ke belakang: " + (upper + a.elbow));
+        assert.ok(a.out > 0.1, "lengan menempel/masuk ke badan");
+      }
+    }
+  }
 });

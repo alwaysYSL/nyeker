@@ -196,7 +196,6 @@ game/race.js        simulasi balapan murni (stats, irama kiri-kanan, ngebut, dor
 game/anim.js        animasi lari prosedural (siklus langkah, condong, kibaran ikat kepala)
 game/gait.js        siklus langkah (menapak, melayang) dan fase tampilan
 game/anime.js       garis kecepatan ala manga
-game/shots.js       potongan kamera sinematik (ngebut, meter terakhir, sapuan finis)
 game/audio.js       pemutar audio: lagu loop, efek, riuh penonton, jam ketukan lagu
 game/music.js       data lagu (BPM, titik loop) dan jadwal hitung mundur di ketukan lagu
 audio/              file audio + lisensinya (audio/README.md)
