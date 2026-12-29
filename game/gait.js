@@ -13,8 +13,20 @@ const LEG = [
   [0.9, 0.55, -0.32, 0.12], // turun menjemput tanah
 ];
 
+// Gaya "habis-habisan" ala anime: langkah jauh lebih lebar, tumit sampai pantat, lutut tinggi.
+const ANIME = [
+  [0.0, 0.18, -0.62, 0.22],
+  [0.1, -0.75, -0.1, -0.7],
+  [0.22, -0.98, -1.3, -0.65],
+  [0.37, -0.35, -2.45, -0.25],
+  [0.52, 0.95, -2.35, 0.05],
+  [0.66, 1.72, -1.65, 0.25],
+  [0.79, 1.45, -0.35, 0.3],
+  [0.9, 0.75, -0.25, 0.15],
+];
+
 // Catmull-Rom melingkar pada tabel kunci yang jaraknya tidak sama.
-function sample(u, col) {
+function sample(LEG, u, col) {
   const n = LEG.length;
   u -= Math.floor(u);
   let i = n - 1;
@@ -30,10 +42,14 @@ function sample(u, col) {
   return (2 * x3 - 3 * x2 + 1) * at(i) + (x3 - 2 * x2 + x) * m1 + (-2 * x3 + 3 * x2) * at(i + 1) + (x3 - x2) * m2;
 }
 
-export function legAngles(u, amp = 1) {
-  // amp kecil (jogging): ayunan mengecil mendekati posisi berdiri
-  const mix = (v, rest) => rest + (v - rest) * amp;
-  return { hip: mix(sample(u, 1), 0.1), knee: mix(sample(u, 2), -0.25), ankle: mix(sample(u, 3), 0) };
+export function legAngles(u, amp = 1, power = 0) {
+  // amp kecil (jogging): ayunan mengecil mendekati posisi berdiri; power: campuran gaya anime
+  const get = (col, rest) => {
+    let v = sample(LEG, u, col);
+    if (power > 0) v += (sample(ANIME, u, col) - v) * power;
+    return rest + (v - rest) * amp;
+  };
+  return { hip: get(1, 0.1), knee: get(2, -0.25), ankle: get(3, 0) };
 }
 
 // Ukuran rangka (src2/character2.js): soket pinggul 7 cm di bawah pelvis, paha, betis,
@@ -56,22 +72,22 @@ export const STANCE = 0.1; // kaki menapak dari -STANCE sampai +STANCE (fase sat
 const FLIGHT_LIFT = 0.075; // tinggi lompatan di antara dua tapakan (m) pada kecepatan penuh
 
 // Tinggi pelvis yang membuat kaki terendah tepat menyentuh aspal (phase = fase seluruh tubuh).
-function touching(phase, amp) {
-  const L = legAngles(phase + 0.5, amp);
-  const R = legAngles(phase, amp);
+function touching(phase, amp, power) {
+  const L = legAngles(phase + 0.5, amp, power);
+  const R = legAngles(phase, amp, power);
   return -Math.min(footHeight(L.hip, L.knee, L.ankle), footHeight(R.hip, R.knee, R.ankle));
 }
 
 // Tinggi pelvis dari aspal. Saat menapak mengikuti kaki tumpu; saat melayang berupa lengkungan
 // dari lepas-tanah ke pendaratan berikutnya (bukan mengikuti kaki yang sedang di udara).
-export function pelvisHeight(phase, amp = 1) {
+export function pelvisHeight(phase, amp = 1, power = 0) {
   const m = (((phase % 0.5) + 0.5) % 0.5); // posisi dalam satu langkah
-  if (m <= STANCE || m >= 0.5 - STANCE) return touching(phase, amp);
+  if (m <= STANCE || m >= 0.5 - STANCE) return touching(phase, amp, power);
   const t = (m - STANCE) / (0.5 - 2 * STANCE);
-  const a = touching(phase - m + STANCE, amp);
-  const b = touching(phase - m + 0.5 - STANCE, amp);
-  const arc = a + (b - a) * t + Math.sin(Math.PI * t) * FLIGHT_LIFT * amp;
-  return Math.max(arc, touching(phase, amp)); // jangan sampai kaki menembus aspal
+  const a = touching(phase - m + STANCE, amp, power);
+  const b = touching(phase - m + 0.5 - STANCE, amp, power);
+  const arc = a + (b - a) * t + Math.sin(Math.PI * t) * FLIGHT_LIFT * (1 + 0.8 * power) * amp;
+  return Math.max(arc, touching(phase, amp, power)); // jangan sampai kaki menembus aspal
 }
 
 const LEAD = 0.65; // batas kaki berayun tanpa ketukan baru (siklus; 0,5 = tepat satu langkah)
