@@ -61,14 +61,28 @@ atau salah kaki. Slow-mo 7 m terakhir: irama terakhir dipertahankan, fokus ke do
 
 Gaya lari berubah halus mengikuti irama (`game/gait.js`, `game/anim.js`):
 
-- **Pelan:** badan tegak (±8°), lutut rendah, tumit tidak sampai pantat, lengan pendek dan rileks.
-- **Pas:** postur sprinter (±14°), lengan mengayun sampai lewat pinggul.
-- **Ngebut:** gaya anime: menukik (±43°), langkah lebar, tumit sampai pantat, lutut tinggi,
-  mulut berteriak. Di 30 m terakhir semua pelari sedikit lebih habis-habisan, tapi gaya
+- **Pelan:** badan hampir tegak (±10°), lutut rendah, tumit tidak sampai pantat, lengan pendek dan rileks.
+- **Pas:** postur sprinter (±12°), lengan mengayun sampai lewat pinggul.
+- **Ngebut:** gaya anime: menukik (±30°), langkah lebar, tumit sampai pantat, lutut tinggi,
+  lengan memompa lepas, mulut berteriak. Di 30 m terakhir semua pelari sedikit lebih habis-habisan, tapi gaya
   anime penuh hanya untuk yang benar-benar ngebut.
 - Kaki tumpu dikunci ke aspal: sapuannya saat menapak sama dengan jarak yang ditempuh badan
   (kecepatan / irama), jadi kaki tidak meluncur di irama mana pun.
-- Dorong dada dan kesandung masuk-keluar dengan halus; ekor ikat kepala tertiup ke belakang.
+- Condong badan datang dari pinggul dan lurus sampai kepala, seperti sprinter sungguhan,
+  bukan membungkuk di pinggang. Separuh condongnya dari pinggul (ngebut: pinggul 15°,
+  punggung dan dada 15°); dulu ngebut membungkuk 50° hanya dari pinggang.
+- Dorong dada dan kesandung masuk-keluar dengan halus (dorong dada memakai pegas teredam,
+  jadi tidak tersentak di frame pertama slow-mo); ekor ikat kepala tertiup ke belakang.
+
+Pose sebelum lomba disusun dari posisi telapak di aspal (IK dua tulang, `game/pose.js`),
+jadi kedua kaki selalu menapak, dan antarpose dicampur ±0,3 detik:
+
+- **Perkenalan (VS):** Kilat mantul di ujung kaki dengan kepalan di depan dada; Bongkeng
+  bersilang tangan, dagu terangkat, berat badan bergoyang santai.
+- **Pemanasan di garis start:** mantul bergantian di ujung kaki, lengan lemas dikibas.
+- **Siap (SATU, DUA):** kaki depan di garis, kaki belakang jinjit, lutut menekuk, badan
+  condong lurus dan makin dalam tiap hitungan; napas dan getar tegang kecil. Saat TIGA,
+  lari dimulai dari pose siap terakhir.
 
 Kamera saat ngebut tetap dari belakang: sudut melebar dulu (pelari seperti melesat), lalu
 kamera menyusul merunduk dekat aspal, mendekat, mendongak ke pelari, dan miring pelan
@@ -101,7 +115,7 @@ audio sekarang memakai `latencyHint: "playback"` (buffer lebih besar, tahan HP s
 - Duit jalanan (awal 500rb) dan rekor waktu tersimpan di `localStorage` (`nyeker.*`).
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
-Parameter URL untuk pengujian: `?res=1` (skala resolusi dunia 3D, 0.5–1; bawaan: sedang 0.85, lainnya 1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
+Parameter URL untuk pengujian: `?res=1` (skala resolusi dunia 3D, 0.5–1; bawaan: sedang 0.85, lainnya 1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?shell=1|2|3` (tingkat detail penonton yang masih memakai cangkang outline), `?mode=race` (langsung ke
 perkenalan lawan), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
 render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
 
@@ -135,17 +149,24 @@ Target 60 fps di HP. Teknik yang dipakai (semuanya tanpa mengubah tampilan):
 - **Audio:** rekaman diputar langsung dari buffer (tanpa sintesis real-time).
 - **Layar 120 Hz:** frame yang datang < 10,5 ms setelah frame terakhir dilewati, jadi
   GPU menggambar 60 fps rata (dulu 120x/detik dan tersendat). Layar 60/90 Hz tidak berubah.
+- **Penonton jauh lebih ringan:** di tingkat detail terjauh leher dan masker dilewati
+  (tertutup kepala), tabung dan bola memakai sisi paling sedikit. Kalau pass tinta menyala,
+  cangkang outline penonton hanya digambar untuk tingkat detail terdekat, karena siluet
+  penonton yang lebih jauh sudah tergambar oleh garis tinta (`?shell=1`, bawaan;
+  `?shell=3` = cangkang di semua tingkat seperti dulu).
 - **Tanpa layout paksa:** animasi teks (PAS!, TIGA!) diulang lewat Web Animations API,
   tidak lagi membaca `offsetWidth` setiap ketukan.
 
 Di adegan lari (pengukuran di renderer perangkat lunak, jadi angka mutlaknya tidak
 mewakili HP): draw call 664 → 67, segitiga 1,10 juta → 0,38 juta, waktu frame turun
-±43%, waktu JavaScript render ±50%.
+±43%, waktu JavaScript render ±50%. Penghematan penonton (kualitas sedang): segitiga di
+garis start 372 rb → 280 rb, saat lari 307 rb → 260 rb (ngebut 236 rb → 201 rb), draw call
+di garis start 87 → 73.
 
 ### Tes dan balance
 
 ```bash
-npm test           # 19 tes: simulasi balapan, siklus langkah, hitungan ketukan lagu (node --test)
+npm test           # 22 tes: simulasi balapan, siklus langkah, pose diam, hitungan ketukan lagu (node --test)
 npm run balance    # peluang menang vs Bongkeng untuk berbagai gaya mengetuk
 ```
 
@@ -213,6 +234,7 @@ Ukuran layar acuan 844 x 390 (HP landscape).
 game/main.js        prototipe: alur layar, input, kamera, HUD, simpan data
 game/race.js        simulasi balapan murni (stats, irama kiri-kanan, ngebut, dorong dada, AI lawan)
 game/anim.js        animasi lari prosedural (gaya pelan/pas/ngebut, condong, wajah, ikat kepala)
+game/pose.js        pose diam sebelum lomba (perkenalan, pemanasan, siap) dengan IK telapak
 game/gait.js        siklus langkah (tiga gaya, kaki tumpu terkunci ke aspal, melayang) dan fase tampilan
 game/anime.js       garis kecepatan ala manga
 game/audio.js       pemutar audio: lagu loop, efek, riuh penonton, jam ketukan lagu
@@ -220,7 +242,7 @@ game/music.js       data lagu (BPM, titik loop) dan jadwal hitung mundur di ketu
 audio/              file audio + lisensinya (audio/README.md)
 scripts/audio/      skrip pemotong lagu, pencari ketukan, pembuat efek
 game/style.css      UI game
-tests/              tes simulasi balapan dan hitungan ketukan lagu
+tests/              tes simulasi balapan, siklus langkah, pose diam, dan hitungan ketukan lagu
 scripts/balance.mjs cek peluang menang per tingkat skill
 src/main.js         adegan & UI alternatif 1 (+ mode ?style=comic)
 src/scene.js        arena gang malam/siang: jalan, rumah, tiang listrik, penonton, lampu

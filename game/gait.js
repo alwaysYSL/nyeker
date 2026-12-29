@@ -75,7 +75,7 @@ export function legAngles(u, amp = 1, power = 0, jog = 0) {
 
 // Ukuran rangka (src2/character2.js): soket pinggul 7 cm di bawah pelvis, paha, betis,
 // lalu titik bawah telapak [maju, turun] diukur dari pergelangan.
-const HIP_DROP = 0.07;
+export const HIP_DROP = 0.07;
 const THIGH = 0.43;
 const SHIN = 0.42;
 const SOLE = [[0.165, 0.067], [0.06, 0.07], [-0.055, 0.07]];
@@ -89,6 +89,14 @@ export function footHeight(hip, knee, ankle) {
   return -HIP_DROP - THIGH * Math.cos(hip) - SHIN * Math.cos(shin) + low;
 }
 
+// Jarak pergelangan ke aspal kalau telapak menyentuh aspal dengan sudut telapak `foot`
+// (0 = datar, negatif = jinjit / ujung kaki di bawah).
+export function soleDrop(foot) {
+  let low = Infinity;
+  for (const [f, d] of SOLE) low = Math.min(low, f * Math.sin(foot) - d * Math.cos(foot));
+  return -low;
+}
+
 // Posisi pergelangan relatif soket pinggul: x maju, y turun.
 export function ankleOffset(hip, knee) {
   return { x: THIGH * Math.sin(hip) + SHIN * Math.sin(hip + knee), y: THIGH * Math.cos(hip) + SHIN * Math.cos(hip + knee) };
@@ -100,7 +108,7 @@ export function ankleOffset(hip, knee) {
 // pergelangan naik mendekati pinggul; pelvisHeight lalu menurunkan pinggul supaya tetap menapak.
 // Kaki tidak pernah lurus penuh (lutut tidak patah ke posisi lurus).
 const REACH = (THIGH + SHIN) * 0.975;
-function solveLeg(x, y) {
+export function solveLeg(x, y) {
   x = Math.max(-REACH * 0.95, Math.min(REACH * 0.95, x));
   let d = Math.hypot(x, y);
   if (d > REACH) {
@@ -197,12 +205,12 @@ export function displayPhase(prev, { phase, rate, since }, dt) {
 // jog: lari pelan, ayunan pendek dan siku lebih menekuk (rileks).
 export function armSwing(v, { amp = 1, power = 0, lean = 0, jog = 0 } = {}) {
   const front = 0.7 + 0.15 * power - 0.25 * jog;
-  const back = -1.1 - 0.35 * power + 0.45 * jog; // tangan belakang lewat pinggul, bukan berhenti di samping
+  const back = -1.0 - 0.15 * power + 0.4 * jog; // tangan belakang lewat pinggul, bukan berhenti di samping
   const world = (front + back) / 2 + ((front - back) / 2) * v;
   return {
     shoulder: world * amp + lean,
-    // ke depan siku menutup, ke belakang membuka; saat habis-habisan lengan belakang lebih lurus
-    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * v - 0.5 * power * Math.max(0, -v)) * amp,
+    // ke depan siku menutup, ke belakang membuka; siku tetap menekuk (tidak jadi sayap lurus)
+    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * v - 0.2 * power * Math.max(0, -v)) * amp,
     out: 0.17 + 0.07 * power - 0.03 * jog, // renggang dari badan
   };
 }

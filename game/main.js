@@ -1,6 +1,6 @@
 // Nyeker: prototipe balapan. Satu balapan lawan Bongkeng di Gang Mawar.
 import * as THREE from "three";
-import { buildArena, updateGlowPoints, updateCrowdLOD } from "../src/scene.js";
+import { buildArena, updateGlowPoints, updateCrowdLOD, setCrowdShells } from "../src/scene.js";
 import { comicify, comicMat, InkRenderer, HATCH } from "../src2/comic.js";
 import { createCharacter2, setPose2 } from "../src2/character2.js";
 import { bakeCharacter } from "../src2/bake.js";
@@ -48,6 +48,9 @@ const QUALITY = {
   rendah: { dpr: 1, ink: false, shadow: 0, label: "RENDAH" },
 };
 const Q_ORDER = ["tinggi", "sedang", "rendah"];
+// cangkang tepi penonton digambar untuk tingkat detail < nilai ini (0..3, bawaan 1)
+const SHELL_PARAM = parseInt(params.get("shell"), 10);
+const CROWD_SHELL_LOD = Number.isFinite(SHELL_PARAM) ? Math.max(0, Math.min(3, SHELL_PARAM)) : 1;
 let quality = params.get("q") || store.load("quality", isTouch ? "sedang" : "tinggi");
 if (!QUALITY[quality]) quality = "sedang";
 let soundOn = store.load("sound", true);
@@ -172,6 +175,8 @@ function applyQuality() {
     ink.mat.uniforms.thick.value = 1.6 * resScale(); // tebal garis tinta di layar tetap sama
     ink.resize();
   }
+  // pass tinta menggambar siluet penonton jauh, jadi cangkang tepinya cukup untuk yang dekat
+  setCrowdShells(scene, Q.ink ? CROWD_SHELL_LOD : 3);
   $("q-label").textContent = `KUALITAS: ${Q.label}`;
   $("rotate").classList.toggle("hidden", !(isTouch && window.innerHeight > window.innerWidth));
 }
@@ -971,7 +976,7 @@ function startBench() {
   const res = (scale) => { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q().dpr) * resScale() * scale); renderer.setSize(window.innerWidth, window.innerHeight, false); ink?.resize(); };
   const lights = (v) => lamps.forEach((l) => (l.visible = v));
   const shadow = (v) => (sun.castShadow = v);
-  const inkOn = (v) => { QUALITY.sedang.ink = v; };
+  const inkOn = (v) => { QUALITY.sedang.ink = v; setCrowdShells(scene, v ? CROWD_SHELL_LOD : 3); };
   // semua varian dibandingkan terhadap SEDANG, kecuali TINGGI dan RENDAH
   const variants = [
     { name: "tinggi", on: () => setQ("tinggi"), off: () => setQ("sedang") },
@@ -1139,13 +1144,17 @@ function update(dt, time, render = true) {
 
 function animateRunner(R_, r, key, dt, time) {
   const sn = r.v / r.p.vmax;
+  // sebelum lari: perkenalan -> pemanasan di garis start -> posisi siap (makin dalam di DUA)
   let state = "ready";
+  let depth = 1;
   if (G.mode === "result") state = (key === "k") === (G.outcome === "win") ? "win" : "lose";
   else if (r.started) {
     if (r.leanState && r.time === null) state = "lean";
     else if (r.leanState && r.time !== null && r.pos - r.leanAt < 2.5) state = "lean";
     else state = r.time === null ? "run" : "cool";
-  }
+  } else if (G.mode === "set" || G.mode === "falsestart") state = "idle";
+  else if (G.mode === "count") depth = [0.15, 0.45, 1, 1][G.count ? G.count.said : 0];
+  else if (G.mode !== "race") state = "intro";
   const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
   // kaki mengikuti ketukan dan tetap berayun di antaranya (lihat gait.js)
   if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
@@ -1172,7 +1181,7 @@ function animateRunner(R_, r, key, dt, time) {
   const wobT = running ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   R_.wobble = (R_.wobble || 0) + (wobT - (R_.wobble || 0)) * Math.min(1, dt * 12);
   const tired = running ? Math.max(0, 1 - r.stamina / 0.25) : 0;
-  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble: R_.wobble, tired, power: R_.power, jog: R_.jog, stride: r.started ? R_.stride : null, dt, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+  animate(R_.ch, { state, depth, persona: key === "b" ? "bongkeng" : "kilat", mirror: key === "b", phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble: R_.wobble, tired, power: R_.power, jog: R_.jog, stride: r.started ? R_.stride : null, dt, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
 }
 
 function smoothstep(a, b, x) {

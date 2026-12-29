@@ -136,6 +136,7 @@ function crowdPlan(r, armsUp, phone, index) {
     mark({ near: true, noShell: true });
   }
   add("tube", [0.048, 0.055, 0.12, 5], skin, 0, 1.56, 0); // leher
+  mark({ farSkip: true }); // dari jauh tertutup kepala dan kerah
   add("sph", [0.112, 7, 5], skin, 0, 1.69, 0);
   const hat = r();
   if (hat < 0.25) add("cyl", [0.11, 0.12, 0.07, 6], r() < 0.5 ? 0x1c1c24 : 0xd8312f, 0, 1.785, 0);
@@ -144,7 +145,7 @@ function crowdPlan(r, armsUp, phone, index) {
   const masked = r() < 0.45;
   if (masked) {
     add("box", [0.12, 0.048, 0.02], 0x5aa6e8, 0, 1.65, -0.105); // masker
-    mark({ noShell: true }); // cangkangnya menyatu dengan mata jadi mirip kacamata hitam
+    mark({ noShell: true, farSkip: true }); // cangkangnya menyatu dengan mata jadi mirip kacamata hitam
   }
   // wajah: mata & mulut datar (hanya dekat kamera)
   const face = (w, h, x, y) => {
@@ -165,16 +166,17 @@ function crowdPlan(r, armsUp, phone, index) {
   return parts;
 }
 
-// lod 0 = detail penuh (sama seperti sebelumnya), 1 = sedang, 2 = jauh
-const LOD_SEG = [(n) => n, (n) => Math.max(5, n - 2), () => 4];
-const LOD_SPH = [(w, h) => [w, h], () => [6, 4], () => [5, 3]];
+// lod 0 = detail penuh (sama seperti sebelumnya), 1 = sedang, 2 = jauh (kepala ±10 piksel:
+// tanpa leher dan masker, tabung segitiga, bola paling kasar)
+const LOD_SEG = [(n) => n, (n) => Math.max(5, n - 2), (n) => (n > 5 ? 4 : 3)];
+const LOD_SPH = [(w, h) => [w, h], () => [6, 4], () => [4, 3]];
 function crowdVariant(plan, lod = 0, shell = false) {
-  const geos = plan.filter((p) => (!p.near || lod === 0) && !(shell && p.noShell)).map((p) => {
+  const geos = plan.filter((p) => (!p.near || lod === 0) && !(p.farSkip && lod === 2) && !(shell && p.noShell)).map((p) => {
     const A = p.args;
     let g;
     if (p.kind === "box") g = new THREE.BoxGeometry(...A);
     else if (p.kind === "flat") g = new THREE.PlaneGeometry(...A).rotateY(Math.PI);
-    else if (p.kind === "torso") g = new THREE.LatheGeometry(A.filter((_, i) => lod === 0 || i !== 1).map(([x, y]) => new THREE.Vector2(x, y)), LOD_SEG[lod](6)).scale(1, 1, 0.7);
+    else if (p.kind === "torso") g = new THREE.LatheGeometry(A.filter((_, i) => lod === 0 || i !== 1).map(([x, y]) => new THREE.Vector2(x, y)), Math.max(4, LOD_SEG[lod](6))).scale(1, 1, 0.7);
     else if (p.kind === "band") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, true).scale(1, 1, 0.7);
     else if (p.kind === "cyl") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]));
     // kaki, leher, lengan: tanpa tutup (ujungnya tertanam di badan, kepalan, atau tanah)
@@ -327,9 +329,21 @@ function bakePeople(people, lod, which, full) {
 // Jarak diukur pada FOV acuan 54°; lensa sempit (slow-mo) memperbesar objek, jadi jaraknya dikoreksi.
 export const CROWD_LOD_DIST = [20, 40];
 const TAN_REF = Math.tan(THREE.MathUtils.degToRad(27));
+
+// Cangkang garis tepi penonton hanya digambar sampai tingkat detail ini (lod < shellLod).
+// Kalau pass tinta menyala, siluet penonton jauh sudah tergambar oleh deteksi tepi, jadi
+// cangkangnya (hampir separuh segitiga penonton) bisa dilewati.
+export function setCrowdShells(scene, shellLod) {
+  const list = scene.userData.group?.userData.crowdLOD;
+  if (!list) return;
+  scene.userData.shellLod = shellLod;
+  for (const c of list) c.levels[c.cur][1].visible = c.cur < shellLod;
+}
+
 export function updateCrowdLOD(scene, camera) {
   const list = scene.userData.group?.userData.crowdLOD;
   if (!list) return;
+  const shellLod = scene.userData.shellLod ?? 3;
   const cx = camera.position.x;
   const cz = camera.position.z;
   const k = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / TAN_REF;
@@ -343,7 +357,8 @@ export function updateCrowdLOD(scene, camera) {
     while (l < 2 && d > CROWD_LOD_DIST[l] + 1) l++;
     if (l !== c.cur) {
       for (const m of c.levels[c.cur]) m.visible = false;
-      for (const m of c.levels[l]) m.visible = true;
+      c.levels[l][0].visible = true;
+      c.levels[l][1].visible = l < shellLod;
       c.cur = l;
     }
   }
