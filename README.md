@@ -63,14 +63,18 @@ Gaya lari berubah halus mengikuti irama (`game/gait.js`, `game/anim.js`):
 
 - **Pelan:** badan hampir tegak (±10°), lutut rendah, tumit tidak sampai pantat, lengan pendek dan rileks.
 - **Pas:** postur sprinter (±12°), lengan mengayun sampai lewat pinggul.
-- **Ngebut:** gaya anime: menukik (±30°), langkah lebar, tumit sampai pantat, lutut tinggi,
-  lengan memompa lepas, mulut berteriak. Di 30 m terakhir semua pelari sedikit lebih habis-habisan, tapi gaya
+- **Ngebut:** gaya anime: menukik (±37°) sebagai satu garis dari telapak yang mendorong
+  sampai kepala; kaki dorong lurus sampai ujung jari lalu tumit dilipat ke pantat; lutut
+  setinggi pinggul dengan betis tegak; kaki mendarat di bawah badan (tidak dijulurkan jauh);
+  kepalan depan naik ke depan wajah, siku belakang terlempar ke belakang-atas; mulut berteriak. Di 30 m terakhir semua pelari sedikit lebih habis-habisan, tapi gaya
   anime penuh hanya untuk yang benar-benar ngebut.
 - Kaki tumpu dikunci ke aspal: sapuannya saat menapak sama dengan jarak yang ditempuh badan
   (kecepatan / irama), jadi kaki tidak meluncur di irama mana pun.
 - Condong badan datang dari pinggul dan lurus sampai kepala, seperti sprinter sungguhan,
-  bukan membungkuk di pinggang. Separuh condongnya dari pinggul (ngebut: pinggul 15°,
-  punggung dan dada 15°); dulu ngebut membungkuk 50° hanya dari pinggang.
+  bukan membungkuk di pinggang. Separuh condongnya dari pinggul (ngebut: pinggul 18°,
+  punggung dan dada 18°); dulu ngebut membungkuk 50° hanya dari pinggang. Tiap langkah badan
+  sedikit menunduk saat menahan beban dan tegak lagi saat melayang; dada dan kepala tertinggal
+  satu-dua frame supaya tidak kaku.
 - Dorong dada dan kesandung masuk-keluar dengan halus (dorong dada memakai pegas teredam,
   jadi tidak tersentak di frame pertama slow-mo); ekor ikat kepala tertiup ke belakang.
 

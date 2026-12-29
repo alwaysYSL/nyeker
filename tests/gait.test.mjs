@@ -63,8 +63,10 @@ test("ayunan lengan: tangan tidak pernah lewat ke belakang kepala dan tidak meny
       for (const lean of [0.25, 0.9]) for (const jog of [0, 1]) {
         const a = armSwing(v, { power, lean, jog: power ? 0 : jog });
         const upper = a.shoulder - lean; // terhadap arah tegak
-        assert.ok(upper < 1.0 && upper > -1.6, "lengan atas " + upper);
-        assert.ok(upper + a.elbow < 2.65, "lengan bawah menekuk ke belakang: " + (upper + a.elbow));
+        // ngebut: lengan atas boleh sampai ±66° ke depan supaya kepalan naik setinggi dagu
+        assert.ok(upper < 1.15 && upper > -1.6, "lengan atas " + upper);
+        // lengan bawah paling jauh ±155° dari arah menggantung: kepalan di depan wajah, bukan di belakang kepala
+        assert.ok(upper + a.elbow < 2.7, "lengan bawah menekuk ke belakang: " + (upper + a.elbow));
         assert.ok(a.out > 0.1, "lengan menempel/masuk ke badan");
       }
     }

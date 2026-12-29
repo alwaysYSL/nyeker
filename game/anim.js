@@ -39,8 +39,9 @@ function runPose(ch, phase, speedN, amp, power = 0, jog = 0, stride = null) {
   style.stride = stride;
   // Condong badan dari pinggul, lurus sampai kepala: pelari kencang condong sebagai satu garis,
   // bukan membungkuk di pinggang. Akselerasi (awal lari) condong paling dalam.
+  // Ngebut (gaya anime) condong ±37°: garis lurus dari telapak yang mendorong sampai kepala.
   const drive = 1 - Math.min(1, speedN);
-  const T = (0.2 + 0.55 * drive ** 1.5 + 0.32 * power - 0.1 * jog) * Math.min(1, amp);
+  const T = (0.2 + 0.55 * drive ** 1.5 + 0.44 * power - 0.1 * jog) * Math.min(1, amp);
   const pitch = -0.5 * T;
   // sudut kaki dari gait.js terhadap arah tegak; pinggul yang condong dikompensasi
   const L = legPose(phase + 0.5, style);
@@ -62,11 +63,16 @@ function runPose(ch, phase, speedN, amp, power = 0, jog = 0, stride = null) {
   tmp.elbowL[0] = L2.elbow;
   tmp.elbowR[0] = R2.elbow;
   // puntiran badan secukupnya: terlalu besar membuat tangan menyilang di depan dada
-  const twist = (0.14 + 0.05 * power - 0.05 * jog) * s * A;
-  tmp.spine[0] = -0.36 * T; tmp.spine[1] = 0.4 * twist; tmp.spine[2] = 0;
-  tmp.chest[0] = -0.14 * T; tmp.chest[1] = twist; tmp.chest[2] = -0.02 * s * A;
-  // kepala segaris badan, sedikit terangkat supaya mata menatap ke depan
-  tmp.neck[0] = 0.6 * T + 0.04; tmp.neck[1] = -1.4 * twist; tmp.neck[2] = 0;
+  const twist = (0.14 + 0.09 * power - 0.05 * jog) * s * A;
+  // ayunan badan tiap langkah: menunduk sedikit saat menahan beban setelah menapak, tegak
+  // lagi saat melayang. Dada dan kepala tertinggal satu-dua frame (overlap), jadi tidak kaku.
+  const bob = (lag) => Math.cos((phase - 0.06 - lag) * Math.PI * 4);
+  const B = (0.02 + 0.025 * power - 0.01 * jog) * A;
+  tmp.spine[0] = -0.36 * T - B * bob(0); tmp.spine[1] = 0.4 * twist; tmp.spine[2] = 0;
+  tmp.chest[0] = -0.14 * T - 0.6 * B * bob(0.03); tmp.chest[1] = twist; tmp.chest[2] = -0.02 * s * A;
+  // kepala segaris badan, dagu sedikit ditarik tapi mata menatap ke depan; kepala menstabilkan
+  // diri (berlawanan dengan ayunan badan) seperti pelari sungguhan
+  tmp.neck[0] = (0.6 - 0.28 * power) * T + 0.04 + 1.3 * B * bob(0.06); tmp.neck[1] = -1.4 * twist; tmp.neck[2] = 0;
   tmp.pelvis[0] = pitch;
   tmp.pelvis[1] = -0.17 * s * A;
   tmp.pelvis[2] = 0.045 * Math.sin(phase * Math.PI * 2) * A;
