@@ -9,7 +9,7 @@ import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
-import { wipe, animateResult, finishStamp, createTape } from "./juice.js";
+import { transition, animateResult, finishStamp, createTape } from "./juice.js";
 import { bakeStaticLights } from "../src2/bakelight.js";
 
 const $ = (id) => document.getElementById(id);
@@ -189,6 +189,7 @@ const G = {
   firstFinish: null,
   finishT: null, // detik sejak foto finis dimulai
   coast: 0, // sisa luncuran pelari di foto finis (hanya tampilan)
+  ending: false, // hasil sudah dihitung, menunggu layar tertutup sapuan
   k: null,
   b: null,
   aiRt: 0,
@@ -208,7 +209,8 @@ const G = {
 };
 
 const tape = createTape(scene);
-let screenName; // layar menu yang sedang tampil (undefined saat baru dimuat)
+// pindah layar lewat sapuan; uji otomatis (?manual=1) langsung tanpa animasi
+const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
 function resetRace() {
   G.k = R.createRunner(R.STATS.kilat);
@@ -219,7 +221,8 @@ function resetRace() {
   G.firstFinish = null;
   G.finishT = null;
   G.coast = 0;
-  tape.set(0);
+  tape.reset();
+  G.ending = false;
   $("finis-stamp").classList.add("hidden");
   $("cine-label").textContent = "● SLOW-MO";
   G.tauntDone = false;
@@ -239,8 +242,6 @@ resetRace();
 // ---------- layar ----------
 const SCREENS = ["menu", "howto", "intro", "result", "settings"];
 function showScreen(name) {
-  if (screenName !== undefined && name !== screenName) wipe($("wipe"));
-  screenName = name;
   for (const s of SCREENS) $(s).classList.toggle("hidden", s !== name);
   $("hud").classList.toggle("hidden", !["set", "count", "race"].includes(G.mode));
 }
@@ -556,11 +557,13 @@ function act(name) {
     if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement) {
       document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
     }
-    G.falseStarts = 0;
-    setMode("intro");
-  } else if (name === "toline") setMode("set");
-  else if (name === "howto") setMode("howto");
-  else if (name === "settings") setMode("settings"); else if (name === "music") {
+    go2(() => {
+      G.falseStarts = 0;
+      setMode("intro");
+    });
+  } else if (name === "toline") go2(() => setMode("set"));
+  else if (name === "howto" || name === "settings" || name === "menu") go2(() => setMode(name));
+  else if (name === "music") {
     musicOn = !musicOn;
     sfx.setMusic(musicOn);
     store.save("music", musicOn);
@@ -571,7 +574,6 @@ function act(name) {
     if (vibrateOn) navigator.vibrate?.(30);
     refreshMenu();
   }
-  else if (name === "menu") setMode("menu");
   else if (name === "quality") {
     quality = Q_ORDER[(Q_ORDER.indexOf(quality) + 1) % Q_ORDER.length];
     store.save("quality", quality);
@@ -587,6 +589,8 @@ document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click
 
 // ---------- hasil ----------
 function finishRace(dq = false) {
+  if (G.ending) return; // dipanggil tiap frame selama layar belum tertutup: hitung sekali
+  G.ending = true;
   const k = G.k;
   const b = G.b;
   // Hasil langsung keluar begitu pelari pertama menyentuh garis.
@@ -636,11 +640,13 @@ function finishRace(dq = false) {
       : `<b>BONGKENG</b>"Balik latihan dulu sana, bocah. Gang Kenari bukan buat anak kemarin sore."`;
   if (win) sfx.win();
   else sfx.lose();
-  G.resultAt = wallNow();
-  G.coast = 0; // kamera hasil menghitung dari posisi simulasi
-  $("finis-stamp").classList.add("hidden");
-  setMode("result");
-  animateResult({ rows: $("res-rows"), title: $("res-title"), msg: $("res-msg"), buttons: document.querySelector(".res-btns") });
+  go2(() => {
+    G.resultAt = wallNow();
+    G.coast = 0; // kamera hasil menghitung dari posisi simulasi
+    $("finis-stamp").classList.add("hidden");
+    setMode("result");
+    animateResult({ rows: $("res-rows"), title: $("res-title"), msg: $("res-msg"), buttons: document.querySelector(".res-btns") });
+  });
 }
 
 // ---------- kamera ----------
@@ -972,7 +978,9 @@ function update(dt, time, render = true) {
     G.coast += dt * 0.22;
     k.phase += dt * 0.5;
     b.phase += dt * 0.5;
-    tape.set((G.finishT - 0.16) / 0.9);
+    // pita putus saat dada sampai, di jalur pelari yang menang
+    if (G.finishT >= 0.14) tape.break(G.firstFinish === "k" ? LANE.k : LANE.b);
+    tape.update(dt);
     if (G.finishT >= FINISH_HOLD) finishRace(false);
   } else if (G.mode === "race" && !bench) {
     if (!G.slowmo && Math.max(k.pos, b.pos) >= 93 && (k.time === null || b.time === null)) {
