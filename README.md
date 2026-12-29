@@ -82,7 +82,7 @@ audio sekarang memakai `latencyHint: "playback"` (buffer lebih besar, tahan HP s
 - Duit jalanan (awal 500rb) dan rekor waktu tersimpan di `localStorage` (`nyeker.*`).
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
-Parameter URL untuk pengujian: `?res=0.85` (skala resolusi dunia 3D, 0.5–1), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
+Parameter URL untuk pengujian: `?res=0.85` (skala resolusi dunia 3D, 0.5–1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
 perkenalan lawan), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
 render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
 

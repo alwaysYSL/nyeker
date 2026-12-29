@@ -147,7 +147,7 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
 let ink = null;
 
 // ?res=0.5..1: skala resolusi dunia 3D untuk dicoba di HP (teks & tombol tetap tajam)
-const RES = Math.min(1, Math.max(0.5, Number(params.get("res")) || 1));
+let RES = Math.min(1, Math.max(0.5, Number(params.get("res")) || 1));
 
 function applyQuality() {
   const Q = QUALITY[quality];
@@ -885,15 +885,19 @@ function startBench() {
   const gl = renderer.getContext();
   const dbg = gl.getExtension("WEBGL_debug_renderer_info");
   const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "?";
-  const size = new THREE.Vector2();
+  // ?bench=res: tiga skala resolusi x tiga kualitas, dua putaran
+  const matrix = params.get("bench") === "res";
+  const resVariants = [];
+  for (const q of ["rendah", "sedang", "tinggi"]) {
+    for (const r of [1, 0.85, 0.75]) {
+      resVariants.push({ name: `${q} ${r * 100}%`, on: () => { RES = r; setQ(q); } });
+    }
+  }
   bench = createBench({
-    variants,
+    variants: matrix ? resVariants : variants,
+    rounds: matrix ? 2 : 1,
     duration: Number(params.get("benchms")) || 3500,
-    info: () => {
-      setQ("sedang");
-      renderer.getDrawingBufferSize(size);
-      return `${gpu} · layar ${window.innerWidth}x${window.innerHeight} dpr ${window.devicePixelRatio} · render sedang ${size.x}x${size.y}`;
-    },
+    info: () => `${gpu} · layar ${window.innerWidth}x${window.innerHeight} dpr ${+window.devicePixelRatio.toFixed(2)} · uji v3`,
   });
   // adegan lari tetap: kedua pelari di meter 24, kaki terus bergerak
   setMode("race");
@@ -1057,7 +1061,7 @@ refreshMenu();
 setMode(params.get("mode") === "race" ? "intro" : "menu");
 if (params.has("bench")) {
   // tombol dulu: layar penuh (seperti saat main) hanya boleh diminta dari sentuhan
-  const btn = document.body.appendChild(Object.assign(document.createElement("button"), { id: "bench-start", textContent: "MULAI UJI (±1 menit)" }));
+  const btn = document.body.appendChild(Object.assign(document.createElement("button"), { id: "bench-start", textContent: params.get("bench") === "res" ? "MULAI UJI (±2 menit)" : "MULAI UJI (±1 menit)" }));
   btn.addEventListener("click", async () => {
     btn.remove();
     sfx.unlock();
