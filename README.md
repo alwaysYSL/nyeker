@@ -120,7 +120,7 @@ audio sekarang memakai `latencyHint: "playback"` (buffer lebih besar, tahan HP s
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
 Parameter URL untuk pengujian: `?res=1` (skala resolusi dunia 3D, 0.5–1; bawaan: sedang 0.85, lainnya 1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?shell=1|2|3` (tingkat detail penonton yang masih memakai cangkang outline), `?mode=race` (langsung ke
-perkenalan lawan), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
+perkenalan lawan), `?model=3d` (pelari memakai model 3D glTF dari `assets/model/`, lihat bagian Model 3D pelari), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
 render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
 
 ### Performa
@@ -210,7 +210,37 @@ Papan ringkasan tiap alternatif: `alt1/screenshots/nyeker-0-papan-semua.png`,
 - **Taruhan** tetap ada sebagai bagian cerita, memakai mata uang dalam game
   ("duit jalanan") yang tidak bisa dibeli dengan uang asli, dan hilang ketika
   cerita masuk ke turnamen resmi.
-- **Semua dibuat lewat kode**, tanpa artis atau aset berbayar.
+- **Semua dibuat lewat kode**, tanpa artis atau aset berbayar. Model 3D pelari juga
+  dihasilkan dari skrip Blender (`tools/model/pelari.py`), jadi bisa dibuat ulang kapan saja.
+
+## Model 3D pelari (opsional, `?model=3d`)
+
+Kilat dan Bongkeng punya model 3D (`assets/model/kilat.glb`, `assets/model/bongkeng.glb`,
+±14 ribu segitiga per pelari). Model ini masih opsional: tanpa `?model=3d` game memakai
+model kode (`src2/character2.js`). Kalau file model gagal dimuat, game otomatis kembali
+ke model kode.
+
+- **Pembuatan:** `tools/model/pelari.py` menyusun tubuh dari signed distance field
+  (badan satu permukaan loft dari pinggul ke leher, lengan dan kaki dari kerucut dan elips per
+  tulang, digabung halus), mengubahnya jadi mesh dengan marching cubes, lalu
+  menyederhanakannya di Blender. Pakaian, rambut, dan aksesori adalah lapisan SDF sedikit di
+  atas kulit.
+- **Rig:** posisi dan panjang tulang sama persis dengan `src2/character2.js`, jadi gait, IK
+  kaki, dan pose yang sudah ada langsung berlaku. Bobot kulit dicampur halus di sekitar sendi
+  dan diratakan di bahu.
+- **Di game:** `src2/model3d.js` memuat `.glb`, memasang mesh ke rig v2, menempel wajah
+  (mata, alis, mulut, kumis) sebagai decal canvas, dan memakai tekstur jersey/celana yang sama
+  dengan model kode. Biaya tambahan untuk dua pelari ±36 ribu segitiga dan ±12 draw call.
+- **Membuat ulang** (butuh Python dengan `bpy` 5.x, `numpy`, `scipy`, `scikit-image`):
+
+  ```bash
+  pip install bpy numpy scipy scikit-image
+  python tools/model/pelari.py kilat assets/model/kilat.glb [--blend kilat.blend]
+  python tools/model/pelari.py bongkeng assets/model/bongkeng.glb
+  ```
+
+  Opsi `--voxel` (bawaan 0.004 m) dan `--tris` (bawaan 14000) mengatur kehalusan dan jumlah
+  segitiga. File `.blend` bisa dibuka di Blender untuk diperhalus manual.
 
 ## Membuka di browser
 
@@ -255,7 +285,10 @@ src2/comic.js       material arsiran + pass garis tinta (MRT warna+normal, detek
 src2/bake.js        panggang karakter jadi beberapa SkinnedMesh (hemat draw call)
 src2/character2.js  karakter versi 2: bentuk anatomis, wajah ekspresif, jersey bertekstur
 src2/main2.js       adegan & UI alternatif 2
-vendor/three/       three.js 0.188 (MIT)
+src2/model3d.js     model 3D pelari (?model=3d): muat .glb, pasang ke rig v2, wajah decal
+tools/model/        generator model 3D pelari (skrip Blender)
+assets/model/       model 3D pelari (.glb)
+vendor/three/       three.js 0.188 (MIT), termasuk GLTFLoader dan SkeletonUtils
 fonts/              Anton, Permanent Marker (SIL Open Font License)
 ```
 
@@ -263,7 +296,9 @@ fonts/              Anton, Permanent Marker (SIL Open Font License)
 
 - Baru satu balapan dan satu lawan. Belum ada cerita, jadwal harian, latihan
   stats, atau aktivitas sampingan.
-- Karakter masih tersusun dari bentuk dasar; penonton masih model sederhana.
+- Model kode karakter masih tersusun dari bentuk dasar; model 3D (`?model=3d`) belum
+  jadi bawaan. Wajah model 3D masih decal 2D dan rambutnya tidak berayun. Penonton masih
+  model sederhana.
 - Performa di HP kelas bawah belum diuji di perangkat sungguhan.
 - Arsiran sudah dipindah ke ruang objek (triplanar), jadi garis menempel di
   permukaan saat kamera bergerak. Ini juga berlaku untuk halaman mockup alt2/alt3,
