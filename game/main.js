@@ -7,6 +7,7 @@ import { bakeCharacter } from "../src2/bake.js";
 import * as R from "./race.js";
 import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
+import { displayPhase } from "./gait.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
 import { transition, animateResult, finishStamp, createTape } from "./juice.js";
@@ -1076,10 +1077,10 @@ function animateRunner(R_, r, key, dt, time) {
     else state = r.time === null ? "run" : "cool";
   }
   const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
-  // kaki mengikuti ketukan: fase tampilan mengejar fase langkah dengan cepat (tanpa patah)
+  // kaki mengikuti ketukan dan tetap berayun di antaranya (lihat gait.js)
   if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
-  R_.anim += (r.phase - R_.anim) * (1 - Math.exp(-dt * 16));
-  if (r.phase - R_.anim > 1.2) R_.anim = r.phase - 1.2;
+  const tapping = r.time === null && r.lastTapT != null; // setelah finis fase sudah maju sendiri
+  R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
   const wobble = r.started && r.time === null ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   const tired = r.started && r.time === null ? Math.max(0, 1 - r.stamina / 0.25) : 0;
   animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);

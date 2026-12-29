@@ -1,0 +1,92 @@
+// Siklus langkah lari: fungsi murni (tanpa grafik) supaya bisa diuji.
+// u: fase satu kaki, 0 = tengah menapak, 0.5 = setengah siklus kemudian.
+// paha positif = ke depan, lutut negatif = menekuk, pergelangan positif = ujung kaki naik.
+const LEG = [
+  // u     paha   lutut  pergelangan
+  [0.0, 0.12, -0.42, 0.18], // menapak tepat di bawah badan
+  [0.1, -0.45, -0.12, -0.6], // dorong: kaki lurus ke belakang, ujung kaki menjejak
+  [0.22, -0.6, -1.35, -0.55], // lepas tanah, tumit mulai terangkat
+  [0.37, -0.05, -2.2, -0.2], // tendang tumit ke pantat
+  [0.52, 0.85, -2.0, 0.05], // paha diayun ke depan
+  [0.66, 1.35, -1.3, 0.2], // lutut tinggi
+  [0.79, 1.05, -0.45, 0.2], // kaki menjulur
+  [0.9, 0.55, -0.32, 0.12], // turun menjemput tanah
+];
+
+// Catmull-Rom melingkar pada tabel kunci yang jaraknya tidak sama.
+function sample(u, col) {
+  const n = LEG.length;
+  u -= Math.floor(u);
+  let i = n - 1;
+  while (LEG[i][0] > u) i--;
+  const at = (k) => LEG[(k + n) % n][col];
+  const t0 = (k) => LEG[(k + n) % n][0] + Math.floor(k / n);
+  const h = t0(i + 1) - t0(i);
+  const x = (u - t0(i)) / h;
+  const m1 = ((at(i + 1) - at(i - 1)) / (t0(i + 1) - t0(i - 1))) * h;
+  const m2 = ((at(i + 2) - at(i)) / (t0(i + 2) - t0(i))) * h;
+  const x2 = x * x;
+  const x3 = x2 * x;
+  return (2 * x3 - 3 * x2 + 1) * at(i) + (x3 - 2 * x2 + x) * m1 + (-2 * x3 + 3 * x2) * at(i + 1) + (x3 - x2) * m2;
+}
+
+export function legAngles(u, amp = 1) {
+  // amp kecil (jogging): ayunan mengecil mendekati posisi berdiri
+  const mix = (v, rest) => rest + (v - rest) * amp;
+  return { hip: mix(sample(u, 1), 0.1), knee: mix(sample(u, 2), -0.25), ankle: mix(sample(u, 3), 0) };
+}
+
+// Ukuran rangka (src2/character2.js): soket pinggul 7 cm di bawah pelvis, paha, betis,
+// lalu titik bawah telapak [maju, turun] diukur dari pergelangan.
+const HIP_DROP = 0.07;
+const THIGH = 0.43;
+const SHIN = 0.42;
+const SOLE = [[0.165, 0.067], [0.06, 0.07], [-0.055, 0.07]];
+
+// Tinggi titik terendah kaki, relatif terhadap pelvis (negatif = di bawah).
+export function footHeight(hip, knee, ankle) {
+  const shin = hip + knee;
+  const foot = shin + ankle;
+  let low = Infinity;
+  for (const [f, d] of SOLE) low = Math.min(low, f * Math.sin(foot) - d * Math.cos(foot));
+  return -HIP_DROP - THIGH * Math.cos(hip) - SHIN * Math.cos(shin) + low;
+}
+
+export const STANCE = 0.1; // kaki menapak dari -STANCE sampai +STANCE (fase satu kaki)
+const FLIGHT_LIFT = 0.075; // tinggi lompatan di antara dua tapakan (m) pada kecepatan penuh
+
+// Tinggi pelvis yang membuat kaki terendah tepat menyentuh aspal (phase = fase seluruh tubuh).
+function touching(phase, amp) {
+  const L = legAngles(phase + 0.5, amp);
+  const R = legAngles(phase, amp);
+  return -Math.min(footHeight(L.hip, L.knee, L.ankle), footHeight(R.hip, R.knee, R.ankle));
+}
+
+// Tinggi pelvis dari aspal. Saat menapak mengikuti kaki tumpu; saat melayang berupa lengkungan
+// dari lepas-tanah ke pendaratan berikutnya (bukan mengikuti kaki yang sedang di udara).
+export function pelvisHeight(phase, amp = 1) {
+  const m = (((phase % 0.5) + 0.5) % 0.5); // posisi dalam satu langkah
+  if (m <= STANCE || m >= 0.5 - STANCE) return touching(phase, amp);
+  const t = (m - STANCE) / (0.5 - 2 * STANCE);
+  const a = touching(phase - m + STANCE, amp);
+  const b = touching(phase - m + 0.5 - STANCE, amp);
+  const arc = a + (b - a) * t + Math.sin(Math.PI * t) * FLIGHT_LIFT * amp;
+  return Math.max(arc, touching(phase, amp)); // jangan sampai kaki menembus aspal
+}
+
+const LEAD = 0.65; // batas kaki berayun tanpa ketukan baru (siklus; 0,5 = tepat satu langkah)
+
+// Fase tampilan. Simulasi memajukan fase setengah siklus tiap ketukan; di antara ketukan kaki
+// tetap berayun mengikuti irama terakhir, jadi tidak patah-patah. Kalau irama rata, kaki
+// menapak tepat saat jempol menyentuh layar. Ketukan terlambat: kaki melewati tapakan sedikit
+// lalu menunggu. Fase tidak pernah mundur.
+export function displayPhase(prev, { phase, rate, since }, dt) {
+  const speed = rate / 2;
+  const target = phase + Math.min(LEAD, Math.max(0, since) * speed);
+  let next = prev;
+  if (target > prev) {
+    const fed = Math.min(target, prev + speed * dt); // ikut irama
+    next = fed + (target - fed) * (1 - Math.exp(-dt * 14)); // kejar sisanya dengan halus
+  }
+  return Math.max(next, phase - 1.2);
+}
