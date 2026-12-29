@@ -206,6 +206,9 @@ const G = {
   thumbsT: 0,
   glowO: 0,
   ngebut: 0,
+  ngSlow: 0, // ngebut yang lebih lambat menyusul: kamera merunduk & mendekat setelah sudut melebar
+  roll: 0, // kemiringan kamera (rad)
+  orbit: null, // awal putaran kamera ke samping saat slow-mo
   resultAt: 0,
   prevMode: null,
 };
@@ -215,7 +218,8 @@ const tape = createTape(scene);
 const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
 const speedLines = createSpeedLines();
-// pengguna yang meminta gerak dikurangi: tanpa garis kecepatan
+// pengguna yang meminta gerak dikurangi: tanpa garis kecepatan, kamera tidak miring,
+// dan slow-mo langsung ke kamera samping tanpa putaran
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function resetRace() {
@@ -236,6 +240,9 @@ function resetRace() {
   G.lastZone = null;
   G.glowO = 0;
   G.ngebut = 0;
+  G.ngSlow = 0;
+  G.roll = 0;
+  G.orbit = null;
   G.outcome = null;
   K.ch.position.set(LANE.k, 0, 0.3);
   B.ch.position.set(LANE.b, 0, 0.3);
@@ -668,10 +675,45 @@ const tPos = new THREE.Vector3();
 const tLook = new THREE.Vector3();
 let tFov = 50;
 let baseFov = 50;
+let tRoll = 0;
+
+// Bingkai kamera samping slow-mo: tengah di antara kedua pelari (yang tertinggal jauh boleh
+// keluar layar), garis finis tetap terlihat.
+function sideFrame() {
+  const lead = Math.max(G.k.pos, G.b.pos);
+  const trail = Math.min(G.k.pos, G.b.pos);
+  const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
+  return { lead, z, fov: 30 + Math.max(0, Math.min(14, (lead - trail - 3.5) * 4)) };
+}
+const SIDE = { x: 6.6, y: 0.85, dz: 0.3, lookX: -0.1, lookY: 1.05 };
+const SIDE_ANG = Math.atan2(SIDE.x - SIDE.lookX, SIDE.dz);
+const SIDE_RAD = Math.hypot(SIDE.x - SIDE.lookX, SIDE.dz);
+const ORBIT_M = 3.4; // putaran selesai setelah pelari terdepan maju sejauh ini (sebelum jendela dorong dada)
+
+// Awal slow-mo: catat posisi kamera kejar sekarang (relatif titik putar), lalu kamera memutar
+// halus dari belakang ke samping kanan jalur, bukan langsung pindah.
+function startOrbit() {
+  if (calm) {
+    cutCamera = true; // gerak dikurangi: langsung pindah, tanpa putaran
+    G.orbit = null;
+    return;
+  }
+  const f = sideFrame();
+  G.orbit = {
+    lead: f.lead,
+    ang: Math.atan2(camPos.x - SIDE.lookX, camPos.z - f.z),
+    rad: Math.hypot(camPos.x - SIDE.lookX, camPos.z - f.z),
+    y: camPos.y,
+    look: [camLook.x, camLook.y, camLook.z - f.z],
+    fov: baseFov,
+    roll: G.roll,
+  };
+}
 
 function cameraTarget(time) {
   const k = G.k;
   const kz = -k.pos;
+  tRoll = 0;
   switch (G.mode) {
     case "menu":
     case "howto":
@@ -701,20 +743,34 @@ function cameraTarget(time) {
         tLook.set(mx, 0.95, -99.6);
         tFov = 40;
       } else if (G.slowmo) {
-        // kamera samping menggeser mengikuti pelari, berhenti di garis finis
-        const lead = Math.max(k.pos, G.b.pos);
-        const trail = Math.min(k.pos, G.b.pos);
-        const gap = lead - trail;
-        // tengah di antara kedua pelari (yang tertinggal jauh boleh keluar layar), garis finis tetap terlihat
-        const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
-        tPos.set(6.6, 0.85, z + 0.3);
-        tLook.set(-0.1, 1.05, z);
-        tFov = 30 + Math.max(0, Math.min(14, (gap - 3.5) * 4));
+        // kamera samping menggeser mengikuti pelari, berhenti di garis finis. Masuknya lewat
+        // putaran halus dari kamera kejar (belakang) ke samping kanan jalur.
+        const f = sideFrame();
+        const O = G.orbit;
+        const p = O ? smoothstep(0, 1, (f.lead - O.lead) / ORBIT_M) : 1;
+        if (p >= 1) {
+          tPos.set(SIDE.x, SIDE.y, f.z + SIDE.dz);
+          tLook.set(SIDE.lookX, SIDE.lookY, f.z);
+          tFov = f.fov;
+        } else {
+          const ang = O.ang + (SIDE_ANG - O.ang) * p;
+          const rad = O.rad + (SIDE_RAD - O.rad) * p;
+          tPos.set(SIDE.lookX + Math.sin(ang) * rad, O.y + (SIDE.y - O.y) * p, f.z + Math.cos(ang) * rad);
+          tLook.set(O.look[0] + (SIDE.lookX - O.look[0]) * p, O.look[1] + (SIDE.lookY - O.look[1]) * p, f.z + O.look[2] * (1 - p));
+          tFov = O.fov + (f.fov - O.fov) * p;
+          tRoll = O.roll * (1 - p);
+        }
       } else {
+        // kamera kejar dari belakang. Ngebut: sudut melebar dulu (pelari seperti melesat menjauh),
+        // lalu kamera menyusul: merunduk dekat aspal, mendekat, mendongak ke pelari, dan miring
+        // pelan bolak-balik ala anime.
         const sn = k.v / k.p.vmax;
-        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
-        tLook.set(LANE.k + 0.3, 1.1, kz - 6);
-        tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
+        // penuh sejak ngebut sedang (sama dengan gaya lari anime di animateRunner)
+        const e = Math.min(1, G.ngSlow * 1.6);
+        tPos.set(LANE.k - 0.6 - 0.1 * e, 0.95 + sn * 0.05 - 0.5 * e, kz + 2.25 - 0.55 * e);
+        tLook.set(LANE.k + 0.3, 1.1 + 0.28 * e, kz - 6);
+        tFov = 54 + Math.min(1, sn) * 9 + Math.min(1, G.ngebut * 1.6) * 12;
+        if (!calm) tRoll = e * (0.065 + 0.03 * Math.sin(time * 0.8));
       }
       break;
     case "result":
@@ -732,9 +788,11 @@ function updateCamera(dt, time) {
     camPos.copy(tPos);
     camLook.copy(tLook);
     baseFov = tFov;
+    G.roll = tRoll;
     cutCamera = false;
   } else {
-    const a = G.mode === "race" && !G.slowmo ? 1 - Math.exp(-dt * 10) : 1 - Math.exp(-dt * 3);
+    // kamera balapan mengikuti jalurnya dengan rapat (jalurnya sendiri sudah halus)
+    const a = G.mode === "race" ? 1 - Math.exp(-dt * (G.slowmo ? 8 : 10)) : 1 - Math.exp(-dt * 3);
     camPos.lerp(tPos, a);
     camLook.lerp(tLook, a);
     if (G.mode === "race") {
@@ -743,6 +801,7 @@ function updateCamera(dt, time) {
       camLook.z = tLook.z;
     }
     baseFov += (tFov - baseFov) * a;
+    G.roll += (tRoll - G.roll) * a;
   }
   camera.fov = baseFov;
   camera.position.copy(camPos);
@@ -752,6 +811,7 @@ function updateCamera(dt, time) {
     G.shake = Math.max(0, G.shake - dt * 1.2);
   }
   camera.lookAt(camLook);
+  if (G.roll) camera.rotateZ(G.roll);
   camera.updateProjectionMatrix();
 }
 
@@ -848,6 +908,7 @@ function updateRhythm(dt) {
   const z = racing ? R.zoneOf(k) : null;
   const ng = racing && k.stamina > 0.02 ? R.ngebutAmount(k) : 0;
   G.ngebut += (ng - G.ngebut) * Math.min(1, dt * 4);
+  G.ngSlow += (G.ngebut - G.ngSlow) * Math.min(1, dt * 1.6);
   const glowTarget = !racing || G.slowmo ? 0 : z === "pas" ? 0.3 : z === "ngebut" ? 0.42 : 0;
   G.glowO += (glowTarget - G.glowO) * Math.min(1, dt * 8);
   zoneGlow.visible = G.glowO > 0.01;
@@ -999,7 +1060,7 @@ function update(dt, time, render = true) {
       G.timeScale = 0.33;
       k.rhythmPaused = b.rhythmPaused = true;
       sfx.music?.slowmo();
-      cutCamera = true;
+      startOrbit();
       document.body.classList.add("slowmo");
       $("letterbox").classList.remove("hidden");
       hideShout();
@@ -1090,13 +1151,33 @@ function animateRunner(R_, r, key, dt, time) {
   if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
   const tapping = r.time === null && r.lastTapT != null; // setelah finis fase sudah maju sendiri
   R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
-  // gaya lari anime: penuh saat ngebut, dan kedua pelari habis-habisan di 30 m terakhir
-  const spurt = r.started && r.time === null ? Math.max(0, Math.min(1, (r.pos - 68) / 10)) : 0;
-  const want = Math.max(spurt, key === "k" ? Math.min(1, G.ngebut * 1.6) : 0);
+  // Gaya lari mengikuti irama, semuanya dihaluskan supaya pergantian fase tidak patah:
+  //  - ngebut: gaya anime penuh (menukik, langkah lebar). Di 30 m terakhir semua pelari sedikit
+  //    lebih habis-habisan, tapi gaya anime penuh tetap hanya untuk yang benar-benar ngebut.
+  //  - pelan: badan tegak dan rileks, makin dalam di bawah zona makin santai.
+  const running = r.started && r.time === null;
+  const ng = running && r.stamina > 0.02 ? R.ngebutAmount(r) : 0;
+  R_.ng = (R_.ng || 0) + (ng - (R_.ng || 0)) * Math.min(1, dt * 4);
+  const spurt = running ? Math.max(0, Math.min(1, (r.pos - 68) / 10)) * 0.35 : 0;
+  const want = Math.max(spurt, Math.min(1, R_.ng * 1.6));
   R_.power = (R_.power || 0) + (want - (R_.power || 0)) * Math.min(1, dt * 6);
-  const wobble = r.started && r.time === null ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
-  const tired = r.started && r.time === null ? Math.max(0, 1 - r.stamina / 0.25) : 0;
-  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, power: R_.power, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+  const rn = r.rate / r.p.comfort;
+  const edge = 1 - R.zoneWidth(r); // batas bawah zona PAS
+  const jogT = running && r.steps >= 6 ? smoothstep(edge + 0.03, edge - 0.12, rn) : 0;
+  R_.jog = (R_.jog || 0) + (jogT - (R_.jog || 0)) * Math.min(1, dt * 4);
+  // jarak per langkah = kecepatan / irama: kaki tumpu dikunci ke aspal (tidak meluncur)
+  const steps = tapping ? r.rate : r.v / 2.2;
+  const strideT = Math.max(0.25, Math.min(2.6, r.v / Math.max(0.5, steps)));
+  R_.stride = R_.stride === undefined || !r.started ? strideT : R_.stride + (strideT - R_.stride) * Math.min(1, dt * 6);
+  const wobT = running ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
+  R_.wobble = (R_.wobble || 0) + (wobT - (R_.wobble || 0)) * Math.min(1, dt * 12);
+  const tired = running ? Math.max(0, 1 - r.stamina / 0.25) : 0;
+  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble: R_.wobble, tired, power: R_.power, jog: R_.jog, stride: r.started ? R_.stride : null, dt, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+}
+
+function smoothstep(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 function draw() {

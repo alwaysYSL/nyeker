@@ -261,7 +261,9 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     m.scale.set(1.2, expression === "shout" ? 0.9 : 0.45, 1);
     m.position.set(0, -HR * 0.32, -HR * 0.86);
     m.rotation.y = Math.PI;
+    m.userData.baseY = m.scale.y;
     head.add(m);
+    J.mouth = m; // anim.js membuka mulut (skala tinggi) saat ngebut / ngos-ngosan
     const teeth = new THREE.Mesh(new THREE.PlaneGeometry(HR * 0.5, HR * 0.1), white);
     teeth.position.set(0, -HR * 0.27, -HR * 0.875);
     teeth.rotation.y = Math.PI;
