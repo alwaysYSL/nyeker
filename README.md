@@ -5,6 +5,9 @@ Indonesia: dari balapan liar dengan taruhan sampai menjadi turnamen resmi.
 Gameplay utama adalah balapan lari 150 meter yang mengandalkan skill, ditambah
 sistem RPG (stats, kondisi harian) dan aktivitas sampingan.
 
+Rencana game ke depan: [alur utama lari + RPG](docs/desain/alur-utama.md) dan
+[fondasi stats dan skill](docs/desain/fondasi-stats.md).
+
 Repo ini berisi **prototipe balapan yang bisa dimainkan** (`index.html`) dan
 **mockup visual** tiga alternatif gaya (`mockup.html`, `comic.html`). Semua model,
 dunia, animasi, efek, dan suara dibuat lewat kode, tanpa file aset 3D atau audio.
@@ -295,7 +298,9 @@ fonts/              Anton, Permanent Marker (SIL Open Font License)
 ## Keterbatasan yang diketahui
 
 - Baru satu balapan dan satu lawan. Belum ada cerita, jadwal harian, latihan
-  stats, atau aktivitas sampingan.
+  stats, atau aktivitas sampingan (rencananya di `docs/desain/`).
+- Pengaruh stats belum seimbang: Kecepatan sangat dominan, empat stat lain hampir tidak
+  terasa, dan reaksi start terlalu menentukan (lihat `docs/desain/fondasi-stats.md`).
 - Model kode karakter masih tersusun dari bentuk dasar; model 3D (`?model=3d`) belum
   jadi bawaan. Wajah model 3D masih decal 2D dan rambutnya tidak berayun. Penonton masih
   model sederhana.
