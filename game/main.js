@@ -23,6 +23,9 @@ const isTouch = matchMedia("(pointer: coarse)").matches;
 const LANE = { k: -0.75, b: 0.8 };
 const BET = 150;
 const FINISH_HOLD = 0.9; // detik "foto finis" sebelum layar hasil
+const SLOW = 0.33; // kecepatan waktu saat slow-mo
+const SLOW_IN = 0.45; // detik peralihan ke slow-mo (melambat halus, tidak langsung patah)
+const COAST = 0.22; // kecepatan luncuran pelari saat foto finis (x kecepatan lari)
 
 const store = {
   load(k, d) {
@@ -210,6 +213,7 @@ const G = {
   raceT: 0,
   goReal: 0,
   timeScale: 1,
+  slowT: 0, // detik sejak slow-mo mulai
   slowmo: false,
   firstFinish: null,
   finishT: null, // detik sejak foto finis dimulai
@@ -250,6 +254,7 @@ function resetRace() {
   G.b = R.createAI(R.STATS.bongkeng, { seed: (Math.random() * 1e9) | 0, skill: R.RIVAL_SKILL });
   G.raceT = 0;
   G.timeScale = 1;
+  G.slowT = 0;
   G.slowmo = false;
   G.firstFinish = null;
   G.finishT = null;
@@ -1071,7 +1076,7 @@ function update(dt, time, render = true) {
   if (G.mode === "race" && !bench && G.finishT !== null) {
     // foto finis: waktu balapan berhenti, pelari hanya meluncur pelan menerjang pita
     G.finishT += dt;
-    G.coast += dt * 0.22;
+    G.coast += dt * COAST;
     k.phase += dt * 0.5;
     b.phase += dt * 0.5;
     // pita putus saat dada sampai, di jalur pelari yang menang
@@ -1081,7 +1086,7 @@ function update(dt, time, render = true) {
   } else if (G.mode === "race" && !bench) {
     if (!G.slowmo && Math.max(k.pos, b.pos) >= D - 7 && (k.time === null || b.time === null)) {
       G.slowmo = true;
-      G.timeScale = 0.33;
+      G.slowT = 0;
       k.rhythmPaused = b.rhythmPaused = true;
       sfx.music?.slowmo();
       startOrbit();
@@ -1102,6 +1107,9 @@ function update(dt, time, render = true) {
       simulate(Math.min(1, Math.max(0, (wallNow() - G.goReal) / 1000 - G.raceT)));
       G.lastSimWall = G.goReal + G.raceT * 1000;
     } else {
+      // melambat dengan kurva halus (ease in-out) dari kecepatan penuh ke SLOW
+      G.slowT += dt;
+      G.timeScale = 1 - (1 - SLOW) * smoothstep(0, SLOW_IN, G.slowT);
       simulate(dt * G.timeScale);
       G.lastSimWall = wallNow();
     }
@@ -1161,8 +1169,15 @@ function update(dt, time, render = true) {
   if (render) draw();
 }
 
-function animateRunner(R_, r, key, dt, time) {
+function animateRunner(R_, r, key, rawDt, time) {
   const sn = r.v / r.p.vmax;
+  // Slow-mo dan foto finis: ketukan tidak dipakai lagi, kaki berayun sendiri dengan kecepatan
+  // yang sama dengan luncuran badan di layar. Semua penghalusan gerak ikut diperlambat, jadi
+  // dorong dada dan pergantian gaya lari juga tampil pelan, tidak meloncat di dunia yang lambat.
+  const finishing = G.mode === "race" && G.finishT !== null;
+  const free = r.started && G.mode === "race" && (r.rhythmPaused || finishing);
+  const scale = finishing ? COAST : G.mode === "race" ? G.timeScale : 1;
+  const dt = rawDt * (finishing ? SLOW : scale);
   // sebelum lari: perkenalan -> pemanasan di garis start -> posisi siap (makin dalam di DUA)
   let state = "ready";
   let depth = 1;
@@ -1176,9 +1191,14 @@ function animateRunner(R_, r, key, dt, time) {
   else if (G.mode !== "race") state = "intro";
   const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
   // kaki mengikuti ketukan dan tetap berayun di antaranya (lihat gait.js)
-  if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
+  if (!r.started || R_.anim === undefined || (!free && r.phase < R_.anim - 1)) R_.anim = r.phase;
   const tapping = r.time === null && r.lastTapT != null; // setelah finis fase sudah maju sendiri
-  R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
+  if (free && R_.stride) {
+    // satu siklus = dua langkah: kaki tumpu tetap terkunci ke aspal selama badan meluncur
+    R_.anim += ((r.v * scale) / (2 * R_.stride)) * rawDt;
+  } else {
+    R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, rawDt);
+  }
   // Gaya lari mengikuti irama, semuanya dihaluskan supaya pergantian fase tidak patah:
   //  - ngebut: gaya anime penuh (menukik, langkah lebar). Di 30 m terakhir semua pelari sedikit
   //    lebih habis-habisan, tapi gaya anime penuh tetap hanya untuk yang benar-benar ngebut.
@@ -1196,7 +1216,9 @@ function animateRunner(R_, r, key, dt, time) {
   // jarak per langkah = kecepatan / irama: kaki tumpu dikunci ke aspal (tidak meluncur)
   const steps = tapping ? r.rate : r.v / 2.2;
   const strideT = Math.max(0.25, Math.min(2.6, r.v / Math.max(0.5, steps)));
-  R_.stride = R_.stride === undefined || !r.started ? strideT : R_.stride + (strideT - R_.stride) * Math.min(1, dt * 6);
+  // saat kaki berayun sendiri (slow-mo, foto finis) panjang langkah ditahan, supaya kaki tumpu tidak meluncur
+  if (R_.stride === undefined || !r.started) R_.stride = strideT;
+  else if (!free) R_.stride += (strideT - R_.stride) * Math.min(1, dt * 6);
   const wobT = running ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   R_.wobble = (R_.wobble || 0) + (wobT - (R_.wobble || 0)) * Math.min(1, dt * 12);
   const tired = running ? Math.max(0, 1 - r.stamina / 0.25) : 0;
