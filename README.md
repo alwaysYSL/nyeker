@@ -194,6 +194,8 @@ Ukuran layar acuan 844 x 390 (HP landscape).
 game/main.js        prototipe: alur layar, input, kamera, HUD, simpan data
 game/race.js        simulasi balapan murni (stats, irama kiri-kanan, ngebut, dorong dada, AI lawan)
 game/anim.js        animasi lari prosedural (siklus langkah, condong, kibaran ikat kepala)
+game/gait.js        siklus langkah (menapak, melayang) dan fase tampilan
+game/anime.js       efek anime: garis kecepatan, cut-in mata, teks bunyi, bingkai benturan
 game/audio.js       pemutar audio: lagu loop, efek, riuh penonton, jam ketukan lagu
 game/music.js       data lagu (BPM, titik loop) dan jadwal hitung mundur di ketukan lagu
 audio/              file audio + lisensinya (audio/README.md)

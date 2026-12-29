@@ -8,6 +8,7 @@ import * as R from "./race.js";
 import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { displayPhase } from "./gait.js";
+import { createAnimeFx } from "./anime.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
 import { transition, animateResult, finishStamp, createTape } from "./juice.js";
@@ -213,6 +214,34 @@ const tape = createTape(scene);
 // pindah layar lewat sapuan; uji otomatis (?manual=1) langsung tanpa animasi
 const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
+// efek anime dimatikan kalau pengguna meminta gerak dikurangi
+const fx = createAnimeFx();
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) fx.enabled = false;
+
+// Momen dramatis selama lari: mulai ngebut, saling salip.
+function animeBeats(k, b) {
+  if (k.time !== null || !k.started || G.slowmo) return;
+  const free = G.raceT - G.cutAt > 3; // jangan beruntun
+  if (R.zoneOf(k) !== "ngebut") {
+    if (G.ngebut < 0.1) G.ngebutShown = false;
+  } else if (!G.ngebutShown && free && k.pos > 8) {
+    G.ngebutShown = true;
+    G.cutAt = G.raceT;
+    fx.cutin("kilat", { top: 15, ms: 750 });
+    fx.onoma("WUSSS!!", { left: "10%", top: "48%" });
+  }
+  const d = k.pos - b.pos;
+  const lead = d > 0.15 ? 1 : d < -0.15 ? -1 : G.lead;
+  if (lead !== G.lead) {
+    if (G.lead && k.pos > 15 && k.pos < 88 && G.raceT - G.cutAt > 3) {
+      G.cutAt = G.raceT;
+      fx.cutin(lead > 0 ? "kilat" : "bongkeng", { top: 15, dir: lead, ms: 750 });
+      fx.onoma("SALIP!", { left: "10%", top: "48%", color: lead > 0 ? "#ffe600" : "#33e1ff" });
+    }
+    G.lead = lead;
+  }
+}
+
 function resetRace() {
   G.k = R.createRunner(R.STATS.kilat);
   G.b = R.createAI(R.STATS.bongkeng, { seed: (Math.random() * 1e9) | 0, skill: R.RIVAL_SKILL });
@@ -232,6 +261,10 @@ function resetRace() {
   G.glowO = 0;
   G.ngebut = 0;
   G.outcome = null;
+  G.lead = 0; // siapa yang di depan: 1 Kilat, -1 Bongkeng
+  G.cutAt = -9; // waktu balapan cut-in terakhir
+  G.ngebutShown = false;
+  fx.reset();
   K.ch.position.set(LANE.k, 0, 0.3);
   B.ch.position.set(LANE.b, 0, 0.3);
   setPose2(starter, "flag");
@@ -481,6 +514,7 @@ function playerFoot(foot, evTime = performance.now()) {
   if (res.judge === "wrong" || res.judge === "stumble") {
     judgePopup(res.judge);
     sfx.judge("stumble");
+    fx.onoma("GUBRAK!", { left: "16%", top: "50%", color: "#fff" });
     if (vibrateOn) navigator.vibrate?.(40);
     G.lastZone = null;
   } else if (res.judge !== G.lastZone) {
@@ -500,6 +534,10 @@ function doLean() {
   judgePopup(res === "early" ? "early" : "lean");
   sfx.judge(res === "perfect" ? "perfect" : "good");
   G.leanT.k = 0.01;
+  if (res === "perfect") {
+    fx.impact();
+    fx.onoma("HIYAAA!!", { left: "8%", top: "20%", ms: 900 });
+  }
 }
 
 const touch = $("touch");
@@ -707,7 +745,7 @@ function cameraTarget(time) {
         tFov = 30 + Math.max(0, Math.min(14, (gap - 3.5) * 4));
       } else {
         const sn = k.v / k.p.vmax;
-        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05, kz + 2.25);
+        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
         tLook.set(LANE.k + 0.3, 1.1, kz - 6);
         tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
       }
@@ -747,6 +785,7 @@ function updateCamera(dt, time) {
     G.shake = Math.max(0, G.shake - dt * 1.2);
   }
   camera.lookAt(camLook);
+  if (G.mode === "race" && !G.slowmo && G.finishT === null) camera.rotateZ(G.ngebut * 0.055); // miring ala anime
   camera.updateProjectionMatrix();
 }
 
@@ -951,7 +990,9 @@ function startBench() {
 function startFinish() {
   G.finishT = 0;
   cutCamera = true;
-  G.shake = 0.3;
+  G.shake = 0.5;
+  fx.reset();
+  fx.impact(360); // singkat: foto finis harus tetap terlihat
   if (G.firstFinish === "b") sfx.roar();
   callout("");
   hideShout();
@@ -995,6 +1036,9 @@ function update(dt, time, render = true) {
       k.rhythmPaused = b.rhythmPaused = true;
       sfx.music?.slowmo();
       cutCamera = true;
+      // adu tatap sebelum garis finis (jendela dorong dada baru terbuka sesudahnya)
+      fx.cutin("bongkeng", { top: 25, dir: -1, ms: 950 });
+      fx.cutin("kilat", { top: 60, ms: 950 });
       document.body.classList.add("slowmo");
       $("letterbox").classList.remove("hidden");
       hideShout();
@@ -1015,6 +1059,7 @@ function update(dt, time, render = true) {
       simulate(dt * G.timeScale);
       G.lastSimWall = wallNow();
     }
+    animeBeats(k, b);
     if (G.firstFinish !== null) startFinish();
     // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
     const F = G.fps;
@@ -1044,6 +1089,10 @@ function update(dt, time, render = true) {
   HATCH.uCrowdHype.value = G.hype;
   sfx.crowdLevel(CALM_MODES.has(G.mode) ? 0.2 : G.hype);
   updateRhythm(dt);
+
+  // garis kecepatan: hanya saat ngebut dan slow-mo (mati di kualitas rendah)
+  const lines = G.mode === "race" && G.finishT === null && quality !== "rendah";
+  fx.speed(lines ? (G.slowmo ? 0.7 : G.ngebut > 0.08 ? 0.35 + G.ngebut * 0.65 : 0) : 0);
 
   // posisi & animasi pelari
   K.ch.position.z = 0.3 - k.pos - G.coast * k.v;
@@ -1083,7 +1132,7 @@ function animateRunner(R_, r, key, dt, time) {
   R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
   const wobble = r.started && r.time === null ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   const tired = r.started && r.time === null ? Math.max(0, 1 - r.stamina / 0.25) : 0;
-  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, power: key === "k" ? G.ngebut : Math.max(0, Math.min(1, (r.pos - 70) / 12)), time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
 }
 
 function draw() {
