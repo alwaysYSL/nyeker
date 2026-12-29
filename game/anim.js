@@ -39,10 +39,14 @@ function runPose(ch, phase, speedN, amp, power = 0, jog = 0, stride = null) {
   style.stride = stride;
   // Condong badan dari pinggul, lurus sampai kepala: pelari kencang condong sebagai satu garis,
   // bukan membungkuk di pinggang. Akselerasi (awal lari) condong paling dalam.
-  // Ngebut (gaya anime) condong ±37°: garis lurus dari telapak yang mendorong sampai kepala.
+  // Ngebut (gaya anime, acuan lari puncak Umamusume) condong ±47°: garis lurus dari telapak
+  // yang mendorong sampai kepala, badan hampir rebah saat melayang.
   const drive = 1 - Math.min(1, speedN);
-  const T = (0.2 + 0.55 * drive ** 1.5 + 0.44 * power - 0.1 * jog) * Math.min(1, amp);
-  const pitch = -0.5 * T;
+  const T = (0.2 + 0.55 * drive ** 1.5 + 0.62 * power - 0.1 * jog) * Math.min(1, amp);
+  // menukik tiap langkah: ngebut makin rebah di tengah fase melayang (seperti terbang ke depan),
+  // sedikit tegak lagi saat menapak menahan beban. Kepala melawan supaya pandangan tetap stabil.
+  const dive = 0.075 * power * Math.min(1, amp) * Math.cos((phase - 0.25) * Math.PI * 4);
+  const pitch = -0.5 * T - 0.5 * dive;
   // sudut kaki dari gait.js terhadap arah tegak; pinggul yang condong dikompensasi
   const L = legPose(phase + 0.5, style);
   const R = legPose(phase, style);
@@ -55,8 +59,10 @@ function runPose(ch, phase, speedN, amp, power = 0, jog = 0, stride = null) {
   tmp.ankleR[0] = R.ankle;
   // +1 saat lutut kiri paling tinggi: tangan kanan ikut maju (berlawanan dengan kaki)
   const s = Math.cos((phase - 0.16) * Math.PI * 2);
-  const L2 = armSwing(-s, { amp: A, power, jog, lean: T });
-  const R2 = armSwing(s, { amp: A, power, jog, lean: T });
+  // siku tertinggal sedikit dari bahu (lengan bawah terseret lalu melecut), lebih terasa saat ngebut
+  const se = Math.cos((phase - 0.16 - 0.035 - 0.025 * power) * Math.PI * 2);
+  const L2 = armSwing(-s, { amp: A, power, jog, lean: T + dive, ve: -se });
+  const R2 = armSwing(s, { amp: A, power, jog, lean: T + dive, ve: se });
   // z: bahu kiri negatif dan kanan positif = menjauhi badan
   tmp.shoulderL[0] = L2.shoulder; tmp.shoulderL[2] = -L2.out;
   tmp.shoulderR[0] = R2.shoulder; tmp.shoulderR[2] = R2.out;
@@ -67,12 +73,14 @@ function runPose(ch, phase, speedN, amp, power = 0, jog = 0, stride = null) {
   // ayunan badan tiap langkah: menunduk sedikit saat menahan beban setelah menapak, tegak
   // lagi saat melayang. Dada dan kepala tertinggal satu-dua frame (overlap), jadi tidak kaku.
   const bob = (lag) => Math.cos((phase - 0.06 - lag) * Math.PI * 4);
-  const B = (0.02 + 0.025 * power - 0.01 * jog) * A;
-  tmp.spine[0] = -0.36 * T - B * bob(0); tmp.spine[1] = 0.4 * twist; tmp.spine[2] = 0;
-  tmp.chest[0] = -0.14 * T - 0.6 * B * bob(0.03); tmp.chest[1] = twist; tmp.chest[2] = -0.02 * s * A;
+  // ngebut: ayunan ini diganti sebagian oleh "menukik" di atas
+  const B = (0.02 + 0.01 * power - 0.01 * jog) * A;
+  tmp.spine[0] = -0.36 * T - 0.35 * dive - B * bob(0); tmp.spine[1] = 0.4 * twist; tmp.spine[2] = 0;
+  tmp.chest[0] = -0.14 * T - 0.15 * dive - 0.6 * B * bob(0.03); tmp.chest[1] = twist; tmp.chest[2] = -0.02 * s * A;
   // kepala segaris badan, dagu sedikit ditarik tapi mata menatap ke depan; kepala menstabilkan
   // diri (berlawanan dengan ayunan badan) seperti pelari sungguhan
-  tmp.neck[0] = (0.6 - 0.28 * power) * T + 0.04 + 1.3 * B * bob(0.06); tmp.neck[1] = -1.4 * twist; tmp.neck[2] = 0;
+  // ngebut: wajah tetap menatap jalan di depan (dagu maju), bukan menatap aspal
+  tmp.neck[0] = (0.6 - 0.05 * power) * T + 0.04 + 0.75 * dive + 1.3 * B * bob(0.06); tmp.neck[1] = -1.4 * twist; tmp.neck[2] = 0;
   tmp.pelvis[0] = pitch;
   tmp.pelvis[1] = -0.17 * s * A;
   tmp.pelvis[2] = 0.045 * Math.sin(phase * Math.PI * 2) * A;

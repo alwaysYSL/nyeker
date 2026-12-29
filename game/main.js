@@ -23,6 +23,9 @@ const isTouch = matchMedia("(pointer: coarse)").matches;
 const LANE = { k: -0.75, b: 0.8 };
 const BET = 150;
 const FINISH_HOLD = 0.9; // detik "foto finis" sebelum layar hasil
+const SLOW = 0.33; // kecepatan waktu saat slow-mo
+const SLOW_IN = 0.45; // detik peralihan ke slow-mo (melambat halus, tidak langsung patah)
+const COAST = 0.22; // kecepatan luncuran pelari saat foto finis (x kecepatan lari)
 
 const store = {
   load(k, d) {
@@ -58,7 +61,7 @@ let soundOn = store.load("sound", true);
 let musicOn = store.load("music", true);
 let vibrateOn = store.load("vibrate", true);
 let money = store.load("money", 500);
-let best = store.load("best", null);
+let best = store.load("best150", null); // rekor 100 m lama tidak dibandingkan dengan 150 m
 sfx.setEnabled(soundOn);
 sfx.setMusic(musicOn);
 if (!MANUAL) sfx.preload(); // unduh & dekode audio sejak awal
@@ -73,7 +76,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 await Promise.all([document.fonts.load("64px Anton"), document.fonts.load("20px Marker")]).catch(() => {});
 
-const scene = buildArena({ night: true, animatedCrowd: true, lamps: 5, gap: [-89, -104, 1] });
+const D = R.DISTANCE; // panjang lintasan (m)
+const scene = buildArena({ night: true, animatedCrowd: true, lamps: 5, gap: [11 - D, -4 - D, 1], finish: D });
 comicify(scene);
 scene.traverse((o) => { if (o.isMesh && o.material && o.material.side === THREE.BackSide) o.userData.outline = true; });
 scene.traverse((o) => { if (o.isHemisphereLight) o.intensity = 2.1; });
@@ -209,6 +213,7 @@ const G = {
   raceT: 0,
   goReal: 0,
   timeScale: 1,
+  slowT: 0, // detik sejak slow-mo mulai
   slowmo: false,
   firstFinish: null,
   finishT: null, // detik sejak foto finis dimulai
@@ -235,7 +240,7 @@ const G = {
   prevMode: null,
 };
 
-const tape = createTape(scene);
+const tape = createTape(scene, -D);
 // pindah layar lewat sapuan; uji otomatis (?manual=1) langsung tanpa animasi
 const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
@@ -249,6 +254,7 @@ function resetRace() {
   G.b = R.createAI(R.STATS.bongkeng, { seed: (Math.random() * 1e9) | 0, skill: R.RIVAL_SKILL });
   G.raceT = 0;
   G.timeScale = 1;
+  G.slowT = 0;
   G.slowmo = false;
   G.firstFinish = null;
   G.finishT = null;
@@ -653,7 +659,7 @@ function finishRace(dq = false) {
   store.save("money", money);
   if (!dq && k.time && (!best || k.time < best)) {
     best = k.time;
-    store.save("best", best);
+    store.save("best150", best);
   }
   const f = (x) => x.toFixed(2).replace(".", ",");
   const rows = dq
@@ -704,7 +710,7 @@ let tRoll = 0;
 function sideFrame() {
   const lead = Math.max(G.k.pos, G.b.pos);
   const trail = Math.min(G.k.pos, G.b.pos);
-  const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
+  const z = -Math.min(D - 0.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
   return { lead, z, fov: 30 + Math.max(0, Math.min(14, (lead - trail - 3.5) * 4)) };
 }
 const SIDE = { x: 6.6, y: 0.85, dz: 0.3, lookX: -0.1, lookY: 1.05 };
@@ -761,8 +767,8 @@ function cameraTarget(time) {
         // foto finis: dari depan garis, tepat di tengah dua jalur (supaya tidak ada yang tampak
         // lebih dekat) dan agak tinggi, jadi yang dadanya menyentuh pita duluan terlihat jelas
         const mx = (LANE.k + LANE.b) / 2;
-        tPos.set(mx, 2.1, -105);
-        tLook.set(mx, 0.95, -99.6);
+        tPos.set(mx, 2.1, -D - 5);
+        tLook.set(mx, 0.95, 0.4 - D);
         tFov = 40;
       } else if (G.slowmo) {
         // kamera samping menggeser mengikuti pelari, berhenti di garis finis. Masuknya lewat
@@ -867,9 +873,10 @@ function updateHud() {
   const k = G.k;
   const b = G.b;
   if (!H.progW) measureHud();
-  const pk = Math.min(100, k.pos);
-  const pb = Math.min(100, b.pos);
-  put("dist", Math.min(100, Math.floor(k.pos)), (v) => (H.dist.nodeValue = String(v)));
+  // pk, pb: persen lintasan; angka jarak tetap dalam meter
+  const pk = (Math.min(D, k.pos) / D) * 100;
+  const pb = (Math.min(D, b.pos) / D) * 100;
+  put("dist", Math.min(D, Math.floor(k.pos)), (v) => (H.dist.nodeValue = String(v)));
   put("prog", Math.round(pk * 10) / 10, (v) => {
     H.prog.style.transform = `translateX(${v - 100}%)`;
     H.progIn.style.transform = `translateX(${100 - v}%)`;
@@ -1069,7 +1076,7 @@ function update(dt, time, render = true) {
   if (G.mode === "race" && !bench && G.finishT !== null) {
     // foto finis: waktu balapan berhenti, pelari hanya meluncur pelan menerjang pita
     G.finishT += dt;
-    G.coast += dt * 0.22;
+    G.coast += dt * COAST;
     k.phase += dt * 0.5;
     b.phase += dt * 0.5;
     // pita putus saat dada sampai, di jalur pelari yang menang
@@ -1077,9 +1084,9 @@ function update(dt, time, render = true) {
     tape.update(dt);
     if (G.finishT >= FINISH_HOLD) finishRace(false);
   } else if (G.mode === "race" && !bench) {
-    if (!G.slowmo && Math.max(k.pos, b.pos) >= 93 && (k.time === null || b.time === null)) {
+    if (!G.slowmo && Math.max(k.pos, b.pos) >= D - 7 && (k.time === null || b.time === null)) {
       G.slowmo = true;
-      G.timeScale = 0.33;
+      G.slowT = 0;
       k.rhythmPaused = b.rhythmPaused = true;
       sfx.music?.slowmo();
       startOrbit();
@@ -1089,7 +1096,7 @@ function update(dt, time, render = true) {
       hint("");
       if (k.time === null && !k.leanState) callout("DORONG DADA!", "lean", isTouch ? "usap ke atas!" : "tekan W / ↑", 1800);
     }
-    if (!G.tauntDone && k.pos > 42) {
+    if (!G.tauntDone && k.pos > 0.42 * D) {
       G.tauntDone = true;
       k.taunt = 2.2;
       shout("LAMBAT LU, KILAT!!", 2000, { right: "12%", top: "26%" });
@@ -1100,6 +1107,9 @@ function update(dt, time, render = true) {
       simulate(Math.min(1, Math.max(0, (wallNow() - G.goReal) / 1000 - G.raceT)));
       G.lastSimWall = G.goReal + G.raceT * 1000;
     } else {
+      // melambat dengan kurva halus (ease in-out) dari kecepatan penuh ke SLOW
+      G.slowT += dt;
+      G.timeScale = 1 - (1 - SLOW) * smoothstep(0, SLOW_IN, G.slowT);
       simulate(dt * G.timeScale);
       G.lastSimWall = wallNow();
     }
@@ -1145,7 +1155,7 @@ function update(dt, time, render = true) {
 
   // cahaya mengikuti pelari
   const mid = -(k.pos + b.pos) / 2;
-  if (G.finishT !== null && G.mode === "race") heroKey.position.set(0, 2.4, -102.4);
+  if (G.finishT !== null && G.mode === "race") heroKey.position.set(0, 2.4, -D - 2.4);
   else if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
   else if (G.mode === "intro" || G.mode === "result") heroKey.position.set(0.2, 2.0, mid - 2.5);
   else heroKey.position.set(-2, 2.2, mid + 2.5);
@@ -1159,8 +1169,15 @@ function update(dt, time, render = true) {
   if (render) draw();
 }
 
-function animateRunner(R_, r, key, dt, time) {
+function animateRunner(R_, r, key, rawDt, time) {
   const sn = r.v / r.p.vmax;
+  // Slow-mo dan foto finis: ketukan tidak dipakai lagi, kaki berayun sendiri dengan kecepatan
+  // yang sama dengan luncuran badan di layar. Semua penghalusan gerak ikut diperlambat, jadi
+  // dorong dada dan pergantian gaya lari juga tampil pelan, tidak meloncat di dunia yang lambat.
+  const finishing = G.mode === "race" && G.finishT !== null;
+  const free = r.started && G.mode === "race" && (r.rhythmPaused || finishing);
+  const scale = finishing ? COAST : G.mode === "race" ? G.timeScale : 1;
+  const dt = rawDt * (finishing ? SLOW : scale);
   // sebelum lari: perkenalan -> pemanasan di garis start -> posisi siap (makin dalam di DUA)
   let state = "ready";
   let depth = 1;
@@ -1174,9 +1191,14 @@ function animateRunner(R_, r, key, dt, time) {
   else if (G.mode !== "race") state = "intro";
   const blend = r.started ? Math.min(1, (G.raceT - (r.reaction || 0)) / 0.25) : 1;
   // kaki mengikuti ketukan dan tetap berayun di antaranya (lihat gait.js)
-  if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
+  if (!r.started || R_.anim === undefined || (!free && r.phase < R_.anim - 1)) R_.anim = r.phase;
   const tapping = r.time === null && r.lastTapT != null; // setelah finis fase sudah maju sendiri
-  R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
+  if (free && R_.stride) {
+    // satu siklus = dua langkah: kaki tumpu tetap terkunci ke aspal selama badan meluncur
+    R_.anim += ((r.v * scale) / (2 * R_.stride)) * rawDt;
+  } else {
+    R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, rawDt);
+  }
   // Gaya lari mengikuti irama, semuanya dihaluskan supaya pergantian fase tidak patah:
   //  - ngebut: gaya anime penuh (menukik, langkah lebar). Di 30 m terakhir semua pelari sedikit
   //    lebih habis-habisan, tapi gaya anime penuh tetap hanya untuk yang benar-benar ngebut.
@@ -1184,7 +1206,7 @@ function animateRunner(R_, r, key, dt, time) {
   const running = r.started && r.time === null;
   const ng = running && r.stamina > 0.02 ? R.ngebutAmount(r) : 0;
   R_.ng = (R_.ng || 0) + (ng - (R_.ng || 0)) * Math.min(1, dt * 4);
-  const spurt = running ? Math.max(0, Math.min(1, (r.pos - 68) / 10)) * 0.35 : 0;
+  const spurt = running ? Math.max(0, Math.min(1, (r.pos - (D - 32)) / 10)) * 0.35 : 0;
   const want = Math.max(spurt, Math.min(1, R_.ng * 1.6));
   R_.power = (R_.power || 0) + (want - (R_.power || 0)) * Math.min(1, dt * 6);
   const rn = r.rate / r.p.comfort;
@@ -1194,7 +1216,9 @@ function animateRunner(R_, r, key, dt, time) {
   // jarak per langkah = kecepatan / irama: kaki tumpu dikunci ke aspal (tidak meluncur)
   const steps = tapping ? r.rate : r.v / 2.2;
   const strideT = Math.max(0.25, Math.min(2.6, r.v / Math.max(0.5, steps)));
-  R_.stride = R_.stride === undefined || !r.started ? strideT : R_.stride + (strideT - R_.stride) * Math.min(1, dt * 6);
+  // saat kaki berayun sendiri (slow-mo, foto finis) panjang langkah ditahan, supaya kaki tumpu tidak meluncur
+  if (R_.stride === undefined || !r.started) R_.stride = strideT;
+  else if (!free) R_.stride += (strideT - R_.stride) * Math.min(1, dt * 6);
   const wobT = running ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   R_.wobble = (R_.wobble || 0) + (wobT - (R_.wobble || 0)) * Math.min(1, dt * 12);
   const tired = running ? Math.max(0, 1 - r.stamina / 0.25) : 0;

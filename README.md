@@ -1,8 +1,8 @@
-# Nyeker: Balap Lari 100 Meter (nama sementara)
+# Nyeker: Balap Lari 150 Meter (nama sementara)
 
 Mockup visual untuk game tentang balap lari jalanan tengah malam di gang-gang
 Indonesia: dari balapan liar dengan taruhan sampai menjadi turnamen resmi.
-Gameplay utama adalah balapan lari 100 meter yang mengandalkan skill, ditambah
+Gameplay utama adalah balapan lari 150 meter yang mengandalkan skill, ditambah
 sistem RPG (stats, kondisi harian) dan aktivitas sampingan.
 
 Repo ini berisi **prototipe balapan yang bisa dimainkan** (`index.html`) dan
@@ -11,7 +11,7 @@ dunia, animasi, efek, dan suara dibuat lewat kode, tanpa file aset 3D atau audio
 
 ## Prototipe balapan (`index.html`)
 
-Satu balapan 100 meter: Si Kilat (pemain) melawan Bongkeng, taruhan 150rb duit
+Satu balapan 150 meter: Si Kilat (pemain) melawan Bongkeng, taruhan 150rb duit
 jalanan. Gaya visual alt3: karakter dan dunia arsiran komik, UI ala Persona.
 
 Alur: menu → perkenalan lawan (VS + perbandingan stats) → garis start → hitungan

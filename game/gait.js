@@ -19,18 +19,19 @@ const LEG = [
   [0.9, 0.55, -0.32, 0.12], // turun menjemput tanah
 ];
 
-// Gaya "habis-habisan" ala anime (mekanika sisi depan sprinter, dilebihkan):
-// - dorong: kaki belakang lurus sampai ujung jari dan tetap terjulur sebentar setelah lepas,
-//   segaris dengan badan yang condong (garis aksi dari telapak sampai kepala)
+// Gaya "habis-habisan" ala anime (mekanika sisi depan sprinter, dilebihkan), dengan acuan
+// lari puncak kecepatan Umamusume:
+// - dorong: kaki belakang lurus sampai ujung jari dan tetap terjulur selama hampir separuh
+//   fase melayang, segaris dengan badan yang menukik (garis aksi dari telapak sampai kepala)
 // - lalu tumit dilipat cepat ke pantat dan paha diayun ke depan dalam keadaan terlipat
 // - lutut setinggi pinggul, betis menggantung tegak di bawah lutut, ujung kaki terangkat
 // - kaki tidak dijulurkan jauh ke depan: betis turun menjemput aspal tepat di bawah badan
 const ANIME = [
   [0.0, 0.2, -0.42, 0.28], // menapak di bawah badan, lutut cukup kaku (pinggul tinggi)
-  [0.1, -0.74, -0.06, -0.52], // dorong: kaki lurus ke belakang, ujung kaki menjejak
-  [0.2, -0.86, -0.38, -0.42], // baru lepas: masih terjulur, segaris badan
-  [0.3, -0.5, -1.6, -0.3], // tumit mulai dilipat
-  [0.4, 0.12, -2.45, -0.12], // tumit di pantat, paha di bawah pinggul
+  [0.1, -0.66, -0.08, -0.58], // dorong: kaki lurus ke belakang, ujung kaki menjejak
+  [0.2, -0.92, -0.3, -0.45], // baru lepas: masih terjulur, segaris badan
+  [0.29, -0.7, -1.1, -0.36], // tetap terjulur di udara, lalu tumit mulai dilipat
+  [0.4, 0.1, -2.45, -0.12], // tumit di pantat, paha di bawah pinggul
   [0.52, 0.95, -2.3, 0.08], // paha maju dalam keadaan terlipat
   [0.64, 1.62, -1.72, 0.32], // lutut tinggi, betis tegak, ujung kaki naik
   [0.76, 1.3, -1.12, 0.32], // betis mulai terbuka
@@ -129,6 +130,9 @@ export function solveLeg(x, y) {
 }
 
 export const STANCE = 0.1; // kaki menapak dari -STANCE sampai +STANCE (fase satu kaki)
+// Ngebut: tapakan lebih singkat (lebih lama melayang). Sapuan kaki tumpu = stride x 4 x tapakan,
+// jadi tapakan singkat juga berarti kaki tidak terseret jauh ke belakang lalu pinggul anjlok.
+export const stanceOf = (style = {}) => STANCE * (1 - 0.3 * (style.power || 0));
 const BLEND = 0.18; // koreksi kunci kaki memudar selama ini (fase) setelah lepas / sebelum menapak
 const FLIGHT_LIFT = 0.075; // tinggi lompatan di antara dua tapakan (m) pada kecepatan penuh
 
@@ -142,23 +146,24 @@ export function legPose(u, style = {}) {
   const { amp = 1, power = 0, jog = 0, stride = null } = style;
   const base = legAngles(u, amp, power, jog);
   if (stride == null) return base;
+  const S = stanceOf(style);
   let w = u - Math.floor(u);
   if (w >= 0.5) w -= 1; // -0.5..0.5, 0 = tengah tapakan
   const aw = Math.abs(w);
-  if (aw >= STANCE + BLEND) return base;
-  const a = legAngles(-STANCE, amp, power, jog);
-  const b = legAngles(STANCE, amp, power, jog);
+  if (aw >= S + BLEND) return base;
+  const a = legAngles(-S, amp, power, jog);
+  const b = legAngles(S, amp, power, jog);
   const xa = ankleOffset(a.hip, a.knee).x;
   const xb = ankleOffset(b.hip, b.knee).x;
   const mid = (xa + xb) / 2;
-  const half = (stride * 4 * STANCE) / 2;
+  const half = (stride * 4 * S) / 2;
   let c;
-  if (aw <= STANCE) {
+  if (aw <= S) {
     const p = ankleOffset(base.hip, base.knee);
-    c = mid - (w / STANCE) * half - p.x;
+    c = mid - (w / S) * half - p.x;
   } else {
     const edge = w < 0 ? mid + half - xa : mid - half - xb;
-    c = edge * (1 - smooth01((aw - STANCE) / BLEND));
+    c = edge * (1 - smooth01((aw - S) / BLEND));
   }
   if (Math.abs(c) < 1e-6) return base;
   const p = ankleOffset(base.hip, base.knee);
@@ -178,12 +183,13 @@ function touching(phase, style) {
 // dari lepas-tanah ke pendaratan berikutnya (bukan mengikuti kaki yang sedang di udara).
 export function pelvisHeight(phase, style = {}) {
   const { amp = 1, power = 0, jog = 0 } = style;
+  const S = stanceOf(style);
   const m = (((phase % 0.5) + 0.5) % 0.5); // posisi dalam satu langkah
-  if (m <= STANCE || m >= 0.5 - STANCE) return touching(phase, style);
-  const t = (m - STANCE) / (0.5 - 2 * STANCE);
-  const a = touching(phase - m + STANCE, style);
-  const b = touching(phase - m + 0.5 - STANCE, style);
-  const lift = FLIGHT_LIFT * (1 + 0.8 * power - 0.5 * jog) * amp;
+  if (m <= S || m >= 0.5 - S) return touching(phase, style);
+  const t = (m - S) / (0.5 - 2 * S);
+  const a = touching(phase - m + S, style);
+  const b = touching(phase - m + 0.5 - S, style);
+  const lift = FLIGHT_LIFT * (1 + 0.3 * power - 0.5 * jog) * amp;
   const arc = a + (b - a) * t + Math.sin(Math.PI * t) * lift;
   return Math.max(arc, touching(phase, style)); // jangan sampai kaki menembus aspal
 }
@@ -212,16 +218,20 @@ export function displayPhase(prev, { phase, rate, since }, dt) {
 // power (ngebut): ayunan besar ala anime. Kepalan depan naik sampai dagu di depan wajah,
 // tangan belakang terlempar jauh lewat pinggul; lengan "tertahan" sebentar di ujung ayunan
 // lalu melecut melewati tengah (kurva v dibentuk, tetap mulus di tengah).
-export function armSwing(v, { amp = 1, power = 0, lean = 0, jog = 0 } = {}) {
+// Ngebut ala Umamusume: lengan belakang hampir lurus dan terlempar sampai setinggi punggung
+// (makin menukik badannya, makin tinggi, tapi terhadap badan tetap ±60°: batas bahu manusia).
+// ve: nilai v untuk siku, sedikit tertinggal dari bahu (lengan bawah ikut terseret lalu melecut).
+export function armSwing(v, { amp = 1, power = 0, lean = 0, jog = 0, ve = v } = {}) {
   const front = 0.7 + 0.4 * power - 0.25 * jog;
-  const back = -1.0 - 0.42 * power + 0.4 * jog; // tangan belakang lewat pinggul, bukan berhenti di samping
+  const back = -1.0 - 0.42 * power + 0.4 * jog - 0.9 * power * Math.max(0, lean - 0.3); // tangan belakang lewat pinggul, bukan berhenti di samping
   const k = 0.6 * power;
   v = (v * (1 + k)) / (1 + k * Math.abs(v));
   const world = (front + back) / 2 + ((front - back) / 2) * v;
+  const b = Math.max(0, -ve);
   return {
     shoulder: world * amp + lean,
     // ke depan siku menutup, ke belakang membuka; siku tetap menekuk (tidak jadi sayap lurus)
-    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * v - 0.2 * power * Math.max(0, v) - 0.3 * power * Math.max(0, -v)) * amp,
+    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * ve - 0.2 * power * Math.max(0, ve) - 0.62 * power * b * Math.sqrt(b)) * amp,
     out: 0.17 + 0.1 * power - 0.03 * jog, // renggang dari badan: siku terlihat dari belakang
   };
 }

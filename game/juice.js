@@ -62,7 +62,7 @@ export function finishStamp(flash, stamp) {
   ], { duration: 280 });
 }
 
-// Pita finis di garis 100 m: kain tipis (simulasi titik + jarak tetap). Diterjang di satu
+// Pita finis di garis finis: kain tipis (simulasi titik + jarak tetap). Diterjang di satu
 // titik, kedua ujung terdorong ke depan, berkibar, lalu jatuh sambil tetap terikat di tiang.
 const SEG = 26; // ruas per bilah
 const HEIGHT = 1.18;
