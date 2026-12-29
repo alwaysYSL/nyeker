@@ -146,9 +146,12 @@ world.traverse((o) => {
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
 let ink = null;
 
+// ?res=0.5..1: skala resolusi dunia 3D untuk dicoba di HP (teks & tombol tetap tajam)
+const RES = Math.min(1, Math.max(0.5, Number(params.get("res")) || 1));
+
 function applyQuality() {
   const Q = QUALITY[quality];
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr) * RES);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -160,6 +163,7 @@ function applyQuality() {
   }
   if (Q.ink) {
     ink = ink || new InkRenderer(renderer);
+    ink.mat.uniforms.thick.value = 1.6 * RES; // tebal garis tinta di layar tetap sama
     ink.resize();
   }
   $("q-label").textContent = `KUALITAS: ${Q.label}`;
@@ -1042,7 +1046,7 @@ function frame(now) {
     if (raw > 20) fpsStat.slow++;
     fpsStat.worst = Math.max(fpsStat.worst, raw);
     if (fpsStat.t > 500) {
-      fpsEl.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} FPS · terlambat ${fpsStat.slow} · terlama ${Math.round(fpsStat.worst)} ms · ${QUALITY[quality].label}`;
+      fpsEl.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} FPS · terlambat ${fpsStat.slow} · terlama ${Math.round(fpsStat.worst)} ms · ${QUALITY[quality].label} · res ${Math.round(RES * 100)}%`;
       Object.assign(fpsStat, { n: 0, t: 0, slow: 0, worst: 0 });
     }
   }
