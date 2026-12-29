@@ -179,9 +179,12 @@ body.slowmo #subcall { left: 0; right: 0; top: calc(13% + 46px); transform: none
 #irama span { top: 17px; font-size: 13px; }
 
 /* ---------- rasa hidup ---------- */
-#wipe { position: fixed; inset: 0; z-index: 45; pointer-events: none; overflow: hidden; }
-#wipe i { position: absolute; top: -2%; bottom: -2%; left: -20%; width: 140%; transform: translateX(125%) skewX(-18deg); will-change: transform; }
-#wipe i:first-child { background: var(--blk); }
-#wipe i:last-child { background: var(--red); left: -28%; width: 62%; border-right: 14px solid var(--yel); transform: translateX(300%) skewX(-18deg); }
+#wipe { position: fixed; inset: 0; z-index: 45; pointer-events: none; overflow: hidden; visibility: hidden; }
+#wipe.on { visibility: visible; pointer-events: auto; }
+/* bilah lebih lebar dari layar, jadi saat di tengah menutup penuh walau miring */
+#wipe i { position: absolute; top: -2%; bottom: -2%; left: -10%; width: 120%; transform: translate3d(-125%,0,0) skewX(-18deg); will-change: transform; }
+#wipe i:nth-child(1) { background: var(--yel); }
+#wipe i:nth-child(2) { background: var(--red); }
+#wipe i:nth-child(3) { background: var(--blk); }
 #flash { position: fixed; inset: 0; z-index: 8; background: #fff; opacity: 0; pointer-events: none; }
 #finis-stamp { position: fixed; left: 0; right: 0; top: 14%; z-index: 9; text-align: center; font-size: 64px; color: var(--yel); text-shadow: 5px 5px 0 var(--red); transform: rotate(-7deg); pointer-events: none; }
