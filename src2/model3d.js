@@ -185,7 +185,10 @@ function stick(head, target, local, size, map, tilt = 0) {
   n.lerp(new THREE.Vector3(0, 0, -1), 0.7).normalize();
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), decalMat(map));
   m.position.copy(p).addScaledVector(n, 0.0015);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); // bidang menghadap ke luar
+  // bidang menghadap ke luar dengan sumbu atas tetap tegak: setFromUnitVectors memutar hampir 180 derajat
+  // pada sumbu yang bergantung pada kemiringan normal, sehingga decal ikut terguling (mata jadi miring)
+  const ex = new THREE.Vector3(0, 1, 0).cross(n).normalize();
+  m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, n.clone().cross(ex), n));
   m.rotateZ(tilt);
   m.userData.noInk = true;
   m.renderOrder = 2;
