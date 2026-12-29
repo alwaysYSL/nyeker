@@ -16,9 +16,10 @@ jalanan. Gaya visual alt3: karakter dan dunia arsiran komik, UI ala Persona.
 
 Alur: menu → perkenalan lawan (VS + perbandingan stats) → garis start → hitungan
 (SATU, DUA, TIGA) → lari → slow-mo di 7 meter terakhir → hasil + pesan bandar.
-Layar hasil muncul begitu pelari pertama menyentuh garis finis. Kalau Kilat menang,
+Begitu pelari pertama menyentuh garis finis ada "foto finis" 0,9 detik (kamera dari depan
+garis, pita putus, kilatan), lalu layar hasil muncul tanpa menunggu pelari kedua. Kalau Kilat menang,
 sisa lari Bongkeng disimulasikan instan untuk mendapat waktunya; kalau Kilat kalah,
-waktunya tertulis "BELUM FINIS" dan selisihnya diperkirakan dari sisa jarak.
+waktunya tertulis "BELUM FINIS" dan selisihnya ditampilkan sebagai sisa jarak (meter).
 
 Cuplikan layar ada di `docs/prototipe/` (`game-1-menu.png` sampai `game-7-result.png`).
 
