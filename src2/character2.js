@@ -339,7 +339,7 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     const shoulder = g();
     shoulder.position.set(s * 0.215 * B, TORSO - 0.28, 0);
     chest.add(shoulder);
-    shoulder.add(ball(0.058 * B, O.sleeves ? O.shirt : O.skin));
+    shoulder.add(ball(0.058 * B, O.sleeves ? O.shirt : O.skin, { t: 0 }));
     const upper = lathe([[0.056 * B, 0], [0.06 * B, -0.07], [0.05 * B, -0.18], [0.042 * B, -UPPER]], O.skin);
     shoulder.add(upper);
     if (O.sleeves) {
@@ -351,7 +351,7 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     const elbow = g();
     elbow.position.y = -UPPER;
     shoulder.add(elbow);
-    elbow.add(ball(0.043 * B, O.skin));
+    elbow.add(ball(0.043 * B, O.skin, { t: 0 })); // tanpa cangkang: tidak ada cincin tinta di sendi
     elbow.add(lathe([[0.043 * B, 0], [0.047 * B, -0.06], [0.036 * B, -0.18], [0.03 * B, -FORE]], O.skin));
     if (side === "L" && O.wrist) {
       const wb = lathe([[0.04, -FORE + 0.06], [0.04, -FORE + 0.01]], O.wrist, { t: 0.005 });
@@ -361,13 +361,9 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     const hand = g();
     hand.position.y = -FORE - 0.01;
     elbow.add(hand);
-    const palm = mesh(new THREE.BoxGeometry(0.075, 0.085, 0.05), O.skin, { t: 0.006 });
-    palm.position.y = -0.04;
-    hand.add(palm);
-    const knuckles = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.08, 8), O.skin, { t: 0.006 });
-    knuckles.rotation.z = Math.PI / 2;
-    knuckles.position.set(0, -0.075, -0.02);
-    hand.add(knuckles);
+    const fist = mesh(new THREE.SphereGeometry(0.047, 10, 8).scale(0.9, 1.15, 0.85), O.skin, { t: 0.006 });
+    fist.position.set(0, -0.047, -0.008);
+    hand.add(fist);
     const thumb = mesh(new THREE.CapsuleGeometry(0.014, 0.035, 3, 6), O.skin, { t: 0.004 });
     thumb.position.set(-s * 0.03, -0.06, -0.035);
     thumb.rotation.z = s * 0.9;
@@ -389,12 +385,12 @@ export function createCharacter2(outfitName = "kilat", { expression = "grit" } =
     const knee = g();
     knee.position.y = -THIGH;
     hip.add(knee);
-    knee.add(ball(0.055 * B, O.skin));
+    knee.add(ball(0.055 * B, O.skin, { t: 0 }));
     knee.add(lathe([[0.054 * B, 0], [0.064 * B, -0.09], [0.058 * B, -0.17], [0.04 * B, -0.32], [0.034 * B, -SHIN]], O.skin));
     const ankle = g();
     ankle.position.y = -SHIN;
     knee.add(ankle);
-    ankle.add(ball(0.036, O.skin, { t: 0.005 }));
+    ankle.add(ball(0.036, O.skin, { t: 0 }));
     const foot = g();
     ankle.add(foot);
     const sole = mesh(new THREE.BoxGeometry(0.085, 0.05, 0.2), O.skin, { t: 0.006 });

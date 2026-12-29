@@ -120,17 +120,38 @@ function crowdPlan(r, armsUp, phone) {
   const parts = [];
   const add = (kind, args, c, x, y, z, rx = 0, rz = 0) => parts.push({ kind, args, c, x, y, z, rx, rz });
   for (const s of [-1, 1]) add("leg", [0.07, 0.065, 0.8, 6], pants, s * 0.09, 0.4, 0);
-  add("cyl", [0.2, 0.17, 0.62, 7], shirt, 0, 1.1, 0);
+  // badan berbahu (profil bawah -> atas), dipipihkan depan-belakang
+  add("torso", [[0.16, -0.31], [0.175, 0], [0.215, 0.2], [0.17, 0.28], [0.001, 0.34]], shirt, 0, 1.1, 0);
+  // motif: garis dada pada sebagian baju (hanya dekat kamera). Warnanya diturunkan dari
+  // warna baju & kulit supaya urutan angka acak (posisi penonton) tidak bergeser.
+  if ((shirt + skin) % 5 < 2) {
+    add("band", [0.214, 0.205, 0.09, 7], shirt === 0xf2f2f2 ? 0x1c1c24 : 0xf2f2f2, 0, 1.2, 0);
+    parts[parts.length - 1].near = true;
+  }
   add("sph", [0.15, 8, 6], skin, 0, 1.58, 0);
   const hat = r();
   if (hat < 0.25) add("cyl", [0.15, 0.16, 0.09, 8], r() < 0.5 ? 0x1c1c24 : 0xd8312f, 0, 1.7, 0);
   else if (hat < 0.4) add("sph", [0.17, 8, 6, 0, Math.PI * 2, 0, 1.4], r() < 0.5 ? 0x2a2a30 : 0x6b3a2a, 0, 1.6, 0); // hoodie
   else add("sph", [0.155, 8, 5, 0, Math.PI * 2, 0, 1.3], 0x15110f, 0, 1.62, 0.01);
-  if (r() < 0.45) add("box", [0.16, 0.06, 0.02], 0x5aa6e8, 0, 1.54, -0.14); // masker
+  const masked = r() < 0.45;
+  if (masked) {
+    add("box", [0.16, 0.06, 0.02], 0x5aa6e8, 0, 1.54, -0.14); // masker
+    parts[parts.length - 1].noShell = true; // cangkangnya menyatu dengan mata jadi mirip kacamata hitam
+  }
+  // wajah: mata & mulut datar (hanya dekat kamera, tanpa cangkang outline)
+  const face = (w, h, x, y) => {
+    add("flat", [w, h], 0x1d1220, x, y, -0.153);
+    Object.assign(parts[parts.length - 1], { near: true, noShell: true });
+  };
+  for (const s of [-1, 1]) face(0.032, 0.024, s * 0.048, 1.59);
+  if (!masked) face(0.055, armsUp ? 0.042 : 0.014, 0, 1.525); // yang angkat tangan sedang berteriak
   for (const s of [-1, 1]) {
     const up = armsUp && (s === 1 || r() < 0.5);
     if (up) add("cyl", [0.05, 0.05, 0.55, 5], skin, s * 0.26, 1.62, -0.05, 0, s * -0.35);
     else add("cyl", [0.05, 0.05, 0.55, 5], shirt, s * 0.24, 1.05, -0.06, 0.3, s * 0.12);
+    // kepalan di ujung lengan
+    add("box", [0.085, 0.095, 0.085], skin, s * (up ? 0.354 : 0.272), up ? 1.88 : 0.78, up ? -0.05 : -0.142);
+    Object.assign(parts[parts.length - 1], { near: true, noShell: true });
   }
   if (phone) add("box", [0.08, 0.15, 0.02], 0x111111, 0.18, 1.32, -0.3, 0.5, 0);
   return parts;
@@ -139,11 +160,14 @@ function crowdPlan(r, armsUp, phone) {
 // lod 0 = detail penuh (sama seperti sebelumnya), 1 = sedang, 2 = jauh
 const LOD_SEG = [(n) => n, (n) => Math.max(5, n - 2), () => 4];
 const LOD_SPH = [(w, h) => [w, h], () => [6, 4], () => [5, 3]];
-function crowdVariant(plan, lod = 0) {
-  const geos = plan.map((p) => {
+function crowdVariant(plan, lod = 0, shell = false) {
+  const geos = plan.filter((p) => (!p.near || lod === 0) && !(shell && p.noShell)).map((p) => {
     const A = p.args;
     let g;
     if (p.kind === "box") g = new THREE.BoxGeometry(...A);
+    else if (p.kind === "flat") g = new THREE.PlaneGeometry(...A).rotateY(Math.PI);
+    else if (p.kind === "torso") g = new THREE.LatheGeometry(A.filter((_, i) => lod === 0 || i !== 1).map(([x, y]) => new THREE.Vector2(x, y)), LOD_SEG[lod](7)).scale(1, 1, 0.72);
+    else if (p.kind === "band") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, true).scale(1, 1, 0.72);
     else if (p.kind === "cyl") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]));
     // LOD jauh: kaki tanpa tutup (ujung atas tertanam di badan, ujung bawah menghadap tanah)
     else if (p.kind === "leg") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, lod > 0);
@@ -171,7 +195,7 @@ function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapA
     const plan = crowdPlan(r, i % 3 === 0, i % 4 === 0);
     const lods = [0, 1, 2].map((l) => {
       const geo = crowdVariant(plan, l);
-      const og = geo.clone();
+      const og = crowdVariant(plan, l, true);
       og.scale(1.12, 1.035, 1.12);
       og.translate(0, -0.02, 0);
       return { geo, og };
@@ -190,7 +214,7 @@ function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapA
         const v = variants[Math.floor(r() * variants.length)];
         const m = new THREE.Matrix4();
         const s = 0.9 + r() * 0.18 + row * 0.03;
-        m.compose(new THREE.Vector3(x, row * 0.06, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side * Math.PI / 2 + (r() - 0.5) * 0.9, 0)), new THREE.Vector3(s, s, s));
+        m.compose(new THREE.Vector3(x, row * 0.06, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side * Math.PI / 2 + (r() - 0.5) * 0.9, 0)), new THREE.Vector3(s * (0.9 + ((v.count * 0.618) % 1) * 0.28), s, s));
         // seed goyang = urutan orang di variannya (sama dengan gl_InstanceID versi instancing dulu)
         const ci = Math.floor((z - zTo) / CHUNK);
         const key = side + ":" + ci;
