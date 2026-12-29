@@ -155,3 +155,12 @@ body.slowmo #progress, body.slowmo #speed, body.slowmo #hype, body.slowmo #dist,
 /* petunjuk jempol */
 #thumbs b { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 70px); font-size: 22px; color: rgba(255,255,255,.55); border: 3px dashed rgba(255,255,255,.4); padding: 18px 26px; border-radius: 14px; }
 #thumbs .l { left: 8%; } #thumbs .r { right: 8%; }
+
+/* uji performa (?bench=1) */
+#bench { position: fixed; left: 0; right: 0; top: 0; z-index: 60; font: 700 12px/1.25 system-ui, sans-serif; color: #fff; text-align: center; }
+#bench .bench-status { display: inline-block; margin-top: 4px; background: rgba(0,0,0,.8); padding: 3px 10px; color: var(--yel); }
+#bench.done { bottom: 0; background: #0b0b10; overflow: auto; touch-action: pan-y; }
+#bench table { margin: 2px auto; border-collapse: collapse; font-size: 11px; }
+#bench caption { padding: 2px; color: #bbb; font-weight: 400; }
+#bench td, #bench th { border: 1px solid #444; padding: 0 10px; text-align: right; }
+#bench td:first-child, #bench th:first-child { text-align: left; }

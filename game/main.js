@@ -8,6 +8,7 @@ import * as R from "./race.js";
 import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { sfx } from "./audio.js";
+import { createBench } from "./bench.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -836,6 +837,62 @@ function onFinish(who) {
   if (G.firstFinish === null) G.firstFinish = who;
 }
 
+// ---------- uji performa (?bench=1) ----------
+let bench = null;
+function startBench() {
+  const meshes = (pick) => {
+    const mats = new Set();
+    scene.traverse((o) => { if (o.isMesh && o.geometry.attributes.crowdSeed && pick(o)) mats.add(o.material); });
+    return mats;
+  };
+  const showMats = (mats, v) => mats.forEach((m) => (m.visible = v));
+  const crowd = meshes(() => true);
+  const shells = meshes((o) => o.userData.outline);
+  const lamps = [];
+  scene.traverse((o) => { if (o.isPointLight || o.isSpotLight) lamps.push(o); });
+  const Q = () => QUALITY[quality];
+  const setQ = (name) => { quality = name; applyQuality(); };
+  const res = (scale) => { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q().dpr) * scale); renderer.setSize(window.innerWidth, window.innerHeight, false); ink?.resize(); };
+  const lights = (v) => lamps.forEach((l) => (l.visible = v));
+  const shadow = (v) => (sun.castShadow = v);
+  const inkOn = (v) => { QUALITY.sedang.ink = v; };
+  // semua varian dibandingkan terhadap SEDANG, kecuali TINGGI dan RENDAH
+  const variants = [
+    { name: "tinggi", on: () => setQ("tinggi"), off: () => setQ("sedang") },
+    { name: "sedang (dasar)", on: () => setQ("sedang") },
+    { name: "rendah", on: () => setQ("rendah"), off: () => setQ("sedang") },
+    { name: "resolusi 75%", on: () => res(0.75), off: () => res(1) },
+    { name: "resolusi 50%", on: () => res(0.5), off: () => res(1) },
+    { name: "tanpa garis tinta", on: () => inkOn(false), off: () => inkOn(true) },
+    { name: "tanpa bayangan", on: () => shadow(false), off: () => shadow(true) },
+    { name: "tanpa lampu titik/sorot", on: () => lights(false), off: () => lights(true) },
+    { name: "tanpa arsiran", on: () => (HATCH.uHatchOn.value = 0), off: () => (HATCH.uHatchOn.value = 1) },
+    { name: "tanpa tepi penonton", on: () => showMats(shells, false), off: () => showMats(shells, true) },
+    { name: "tanpa penonton", on: () => showMats(crowd, false), off: () => showMats(crowd, true) },
+    { name: "semua dimatikan, 50%", on: () => { inkOn(false); shadow(false); lights(false); HATCH.uHatchOn.value = 0; showMats(crowd, false); res(0.5); } },
+  ];
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "?";
+  const size = new THREE.Vector2();
+  bench = createBench({
+    variants,
+    duration: Number(params.get("benchms")) || 3500,
+    info: () => {
+      setQ("sedang");
+      renderer.getDrawingBufferSize(size);
+      return `${gpu} · layar ${window.innerWidth}x${window.innerHeight} dpr ${window.devicePixelRatio} · render sedang ${size.x}x${size.y}`;
+    },
+  });
+  // adegan lari tetap: kedua pelari di meter 24, kaki terus bergerak
+  setMode("race");
+  showScreen(null);
+  Object.assign(G.k, { started: true, reaction: 0.2, pos: 24, v: 9, rate: G.k.p.comfort });
+  Object.assign(G.b, { started: true, reaction: 0.2, pos: 25, v: 9 });
+  G.raceT = 5;
+  G.thumbsT = -1e9;
+}
+
 function update(dt, time, render = true) {
   G.modeT += dt;
   HATCH.uTime.value = time;
@@ -848,7 +905,10 @@ function update(dt, time, render = true) {
     else setMode("set");
   }
 
-  if (G.mode === "race") {
+  if (bench) {
+    G.k.phase = G.b.phase = time * 2.5;
+  }
+  if (G.mode === "race" && !bench) {
     if (!G.slowmo && Math.max(k.pos, b.pos) >= 93 && (k.time === null || b.time === null)) {
       G.slowmo = true;
       G.timeScale = 0.33;
@@ -966,7 +1026,9 @@ function frame(now) {
   const dt = Math.min(0.05, raw / 1000);
   last = now;
   clock += dt;
+  const t0 = performance.now();
   update(dt, clock);
+  bench?.sample(raw, performance.now() - t0);
   if (fpsEl) {
     fpsStat.n++;
     fpsStat.t += raw;
@@ -982,6 +1044,7 @@ function frame(now) {
 applyQuality();
 refreshMenu();
 setMode(params.get("mode") === "race" ? "intro" : "menu");
+if (params.has("bench")) startBench();
 // ?manual=1 (untuk pengujian otomatis): tidak ada loop otomatis, waktu dimajukan lewat __nyeker.step()
 if (!params.has("manual")) requestAnimationFrame(frame);
 else draw();
