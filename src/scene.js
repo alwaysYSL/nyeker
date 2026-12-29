@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/BufferGeometryUtils.js";
 import { toonGradient, toon } from "./character.js";
 import { addBob } from "../src2/comic.js";
+import { placeCrowd } from "./crowd-place.js";
 
 export const ROAD_W = 4.2;
 const H = ROAD_W / 2;
@@ -113,40 +114,71 @@ const SKINS = [0xc68a5a, 0xa8714a, 0xd9a273, 0x8f5e3c];
 
 // Rencana satu varian penonton: semua pilihan acak (baju, topi, tangan) diambil sekali,
 // lalu geometrinya bisa dibuat dalam beberapa tingkat detail (LOD) dengan rupa yang sama.
-function crowdPlan(r, armsUp, phone) {
-  const shirt = SHIRTS[Math.floor(r() * SHIRTS.length)];
+function crowdPlan(r, armsUp, phone, index) {
+  const shirt = SHIRTS[(index * 3) % SHIRTS.length]; // semua warna baju terpakai merata
   const skin = SKINS[Math.floor(r() * SKINS.length)];
   const pants = r() < 0.5 ? 0x22222a : 0x3d4a66;
   const parts = [];
   const add = (kind, args, c, x, y, z, rx = 0, rz = 0) => parts.push({ kind, args, c, x, y, z, rx, rz });
-  for (const s of [-1, 1]) add("leg", [0.07, 0.065, 0.8, 6], pants, s * 0.09, 0.4, 0);
-  add("cyl", [0.2, 0.17, 0.62, 7], shirt, 0, 1.1, 0);
-  add("sph", [0.15, 8, 6], skin, 0, 1.58, 0);
+  const mark = (flags) => Object.assign(parts[parts.length - 1], flags);
+  // proporsi mengikuti rangka pelari (src2/character2.js): pinggul 0,93, bahu 1,40,
+  // pusat kepala 1,69, radius kepala 0,112. Detailnya jauh lebih sedikit.
+  for (const s of [-1, 1]) {
+    add("tube", [0.085, 0.05, 0.93, 5], pants, s * 0.095, 0.475, 0);
+    add("box", [0.085, 0.055, 0.19], skin, s * 0.095, 0.03, -0.04); // telapak kaki
+    mark({ near: true, noShell: true });
+  }
+  // badan: pinggang ramping, bahu lebar, dipipihkan depan-belakang
+  add("torso", [[0.165, 0.89], [0.16, 1.1], [0.2, 1.36], [0.165, 1.46], [0.05, 1.53]], shirt, 0, 0, 0);
+  // motif: garis dada pada sebagian baju (hanya dekat kamera)
+  if ((shirt + skin) % 5 < 2) {
+    add("band", [0.197, 0.185, 0.08, 6], shirt === 0xf2f2f2 ? 0x1c1c24 : 0xf2f2f2, 0, 1.25, 0);
+    mark({ near: true, noShell: true });
+  }
+  add("tube", [0.048, 0.055, 0.12, 5], skin, 0, 1.56, 0); // leher
+  add("sph", [0.112, 7, 5], skin, 0, 1.69, 0);
   const hat = r();
-  if (hat < 0.25) add("cyl", [0.15, 0.16, 0.09, 8], r() < 0.5 ? 0x1c1c24 : 0xd8312f, 0, 1.7, 0);
-  else if (hat < 0.4) add("sph", [0.17, 8, 6, 0, Math.PI * 2, 0, 1.4], r() < 0.5 ? 0x2a2a30 : 0x6b3a2a, 0, 1.6, 0); // hoodie
-  else add("sph", [0.155, 8, 5, 0, Math.PI * 2, 0, 1.3], 0x15110f, 0, 1.62, 0.01);
-  if (r() < 0.45) add("box", [0.16, 0.06, 0.02], 0x5aa6e8, 0, 1.54, -0.14); // masker
+  if (hat < 0.25) add("cyl", [0.11, 0.12, 0.07, 6], r() < 0.5 ? 0x1c1c24 : 0xd8312f, 0, 1.785, 0);
+  else if (hat < 0.4) add("sph", [0.128, 7, 5, 0, Math.PI * 2, 0, 1.4], r() < 0.5 ? 0x2a2a30 : 0x6b3a2a, 0, 1.7, 0); // hoodie
+  else add("sph", [0.118, 7, 4, 0, Math.PI * 2, 0, 1.3], 0x15110f, 0, 1.71, 0.006);
+  const masked = r() < 0.45;
+  if (masked) {
+    add("box", [0.12, 0.048, 0.02], 0x5aa6e8, 0, 1.65, -0.105); // masker
+    mark({ noShell: true }); // cangkangnya menyatu dengan mata jadi mirip kacamata hitam
+  }
+  // wajah: mata & mulut datar (hanya dekat kamera)
+  const face = (w, h, x, y) => {
+    add("flat", [w, h], 0x1d1220, x, y, -0.116);
+    mark({ near: true, noShell: true });
+  };
+  for (const s of [-1, 1]) face(0.026, 0.02, s * 0.038, 1.7);
+  if (!masked) face(0.044, armsUp ? 0.032 : 0.011, 0, 1.647); // yang angkat tangan sedang berteriak
+  // lengan sepanjang lengan pelari; diangkat nyaris tegak supaya tidak masuk ke tetangga
   for (const s of [-1, 1]) {
     const up = armsUp && (s === 1 || r() < 0.5);
-    if (up) add("cyl", [0.05, 0.05, 0.55, 5], skin, s * 0.26, 1.62, -0.05, 0, s * -0.35);
-    else add("cyl", [0.05, 0.05, 0.55, 5], shirt, s * 0.24, 1.05, -0.06, 0.3, s * 0.12);
+    if (up) add("tube", [0.034, 0.052, 0.55, 5], skin, s * 0.232, 1.66, 0, 0, -s * 0.06);
+    else add("tube", [0.058, 0.036, 0.55, 5], shirt, s * 0.228, 1.125, 0, 0, s * 0.05);
+    add("box", [0.07, 0.085, 0.07], skin, s * (up ? 0.25 : 0.243), up ? 1.96 : 0.82, 0); // kepalan
+    mark({ near: true, noShell: true });
   }
-  if (phone) add("box", [0.08, 0.15, 0.02], 0x111111, 0.18, 1.32, -0.3, 0.5, 0);
+  if (phone) add("box", [0.075, 0.14, 0.02], 0x111111, 0.11, 1.36, -0.16, 0.4, 0);
   return parts;
 }
 
 // lod 0 = detail penuh (sama seperti sebelumnya), 1 = sedang, 2 = jauh
 const LOD_SEG = [(n) => n, (n) => Math.max(5, n - 2), () => 4];
 const LOD_SPH = [(w, h) => [w, h], () => [6, 4], () => [5, 3]];
-function crowdVariant(plan, lod = 0) {
-  const geos = plan.map((p) => {
+function crowdVariant(plan, lod = 0, shell = false) {
+  const geos = plan.filter((p) => (!p.near || lod === 0) && !(shell && p.noShell)).map((p) => {
     const A = p.args;
     let g;
     if (p.kind === "box") g = new THREE.BoxGeometry(...A);
+    else if (p.kind === "flat") g = new THREE.PlaneGeometry(...A).rotateY(Math.PI);
+    else if (p.kind === "torso") g = new THREE.LatheGeometry(A.filter((_, i) => lod === 0 || i !== 1).map(([x, y]) => new THREE.Vector2(x, y)), LOD_SEG[lod](6)).scale(1, 1, 0.7);
+    else if (p.kind === "band") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, true).scale(1, 1, 0.7);
     else if (p.kind === "cyl") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]));
-    // LOD jauh: kaki tanpa tutup (ujung atas tertanam di badan, ujung bawah menghadap tanah)
-    else if (p.kind === "leg") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, lod > 0);
+    // kaki, leher, lengan: tanpa tutup (ujungnya tertanam di badan, kepalan, atau tanah)
+    else if (p.kind === "tube") g = new THREE.CylinderGeometry(A[0], A[1], A[2], LOD_SEG[lod](A[3]), 1, true);
     else {
       const [w, h] = LOD_SPH[lod](A[1], A[2]);
       g = new THREE.SphereGeometry(A[0], w, h, ...A.slice(3));
@@ -163,43 +195,45 @@ function crowdVariant(plan, lod = 0) {
 // lintasan penuh: potongan di luar layar tidak digambar sama sekali (frustum culling).
 const CHUNK = 12;
 
-function buildCrowd(group, { zFrom, zTo, rows = 3, density = 2.4, seed = 7, gapAt = null, phonesRatio = 0.12, animated = false }) {
+function buildCrowd(group, { zFrom, zTo, rows = 3, spread = 0.1, seed = 7, gapAt = null, phonesRatio = 0.12, animated = false }) {
   // gapAt: [zMax, zMin, side] celah penonton untuk kamera
   const r = rng(seed);
   const variants = [];
   for (let i = 0; i < 18; i++) {
-    const plan = crowdPlan(r, i % 3 === 0, i % 4 === 0);
+    const plan = crowdPlan(r, i % 3 === 0, i % 4 === 0, i);
     const lods = [0, 1, 2].map((l) => {
       const geo = crowdVariant(plan, l);
-      const og = geo.clone();
+      const og = crowdVariant(plan, l, true);
       og.scale(1.12, 1.035, 1.12);
       og.translate(0, -0.02, 0);
       return { geo, og };
     });
-    variants.push({ lods, count: 0 });
+    // kotak badan = gabungan semua tingkat detail berikut garis tepinya
+    const box = new THREE.Box3();
+    for (const l of lods) for (const g of [l.geo, l.og]) { g.computeBoundingBox(); box.union(g.boundingBox); }
+    variants.push({ lods, count: 0, box: { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z } });
   }
   const glows = [];
   const chunks = new Map();
-  for (const side of [-1, 1]) {
-    for (let row = 0; row < rows; row++) {
-      const n = Math.floor((zFrom - zTo) * density * (1 - row * 0.15));
-      for (let i = 0; i < n; i++) {
-        const z = zTo + r() * (zFrom - zTo);
-        if (gapAt && side === gapAt[2] && z < gapAt[0] && z > gapAt[1]) continue;
-        const x = side * (H + 0.35 + row * 0.55 + r() * 0.35 - (row === 0 ? (r() < 0.2 ? 0.3 : 0) : 0));
-        const v = variants[Math.floor(r() * variants.length)];
-        const m = new THREE.Matrix4();
-        const s = 0.9 + r() * 0.18 + row * 0.03;
-        m.compose(new THREE.Vector3(x, row * 0.06, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side * Math.PI / 2 + (r() - 0.5) * 0.9, 0)), new THREE.Vector3(s, s, s));
-        // seed goyang = urutan orang di variannya (sama dengan gl_InstanceID versi instancing dulu)
-        const ci = Math.floor((z - zTo) / CHUNK);
-        const key = side + ":" + ci;
-        if (!chunks.has(key)) chunks.set(key, { side, z0: zTo + ci * CHUNK, people: [] });
-        chunks.get(key).people.push({ v, m, row, seed: v.count++ });
-        if (r() < phonesRatio) glows.push([x - side * 0.25, 1.35 * s + row * 0.06, z - 0.1]);
-      }
+  // tiang spanduk berdiri di antara penonton
+  const obstacles = [1.2, -100].flatMap((z) => [-1, 1].map((side) => ({ x: side * (H + 0.8), z, r: 0.08 })));
+  const people = placeCrowd({ r, boxes: variants.map((v) => v.box), zFrom, zTo, rows, rowX: H + 0.36, spread, gapAt, obstacles });
+  for (const p of people) {
+    const { side, row, x, z, s } = p;
+    const v = variants[p.variant];
+    const m = new THREE.Matrix4();
+    m.compose(new THREE.Vector3(x, row * 0.06, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.yaw, 0)), new THREE.Vector3(p.sx, s, s));
+    // seed goyang = urutan orang di variannya (sama dengan gl_InstanceID versi instancing dulu)
+    const ci = Math.floor((z - zTo) / CHUNK);
+    const key = side + ":" + ci;
+    if (!chunks.has(key)) chunks.set(key, { side, z0: zTo + ci * CHUNK, people: [] });
+    chunks.get(key).people.push({ v, m, row, seed: v.count++ });
+    if (r() < phonesRatio) {
+      const g = new THREE.Vector3(0.11, 1.36, -0.2).applyMatrix4(m); // layar HP di depan dada
+      glows.push([g.x, g.y, g.z]);
     }
   }
+  group.userData.crowdPeople = people;
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient });
   const omat = new THREE.MeshBasicMaterial({ color: 0x07070d, side: THREE.BackSide });
   if (animated) {
@@ -514,7 +548,7 @@ export function buildArena({ night = true, crowd = true, gap = null, animatedCro
   // tiang spanduk, lengan lampu, motor: satu mesh (tidak menerima bayangan, sama seperti dulu)
   if (statics.length) group.add(new THREE.Mesh(mergeGeometries(statics), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient })));
   if (crowd) {
-    buildCrowd(group, { zFrom: 9, zTo: -108, rows: 3, density: 2.3, seed: 5, gapAt: gap, animated: animatedCrowd });
+    buildCrowd(group, { zFrom: 9, zTo: -108, rows: 3, spread: 0.06, seed: 5, gapAt: gap, animated: animatedCrowd });
   }
   scene.userData.group = group;
   return scene;
