@@ -38,7 +38,7 @@ function ball(r, color, opts) {
   return mesh(new THREE.SphereGeometry(r, 14, 10), color, opts);
 }
 
-function canvasTex(w, h, draw) {
+export function canvasTex(w, h, draw) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -50,7 +50,7 @@ function canvasTex(w, h, draw) {
 }
 
 // Tekstur jersey: u=0.25 depan, u=0.75 belakang (phiStart = PI/2).
-function jerseyTex(o) {
+export function jerseyTex(o) {
   return canvasTex(1024, 512, (x, w, h) => {
     x.fillStyle = o.shirtHex;
     x.fillRect(0, 0, w, h);
@@ -105,7 +105,7 @@ function jerseyTex(o) {
   });
 }
 
-function shortsTex(o) {
+export function shortsTex(o) {
   return canvasTex(512, 256, (x, w, h) => {
     x.fillStyle = o.shortsHex;
     x.fillRect(0, 0, w, h);

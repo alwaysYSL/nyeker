@@ -4,6 +4,7 @@ import { buildArena, updateGlowPoints, updateCrowdLOD, setCrowdShells } from "..
 import { comicify, comicMat, InkRenderer, HATCH } from "../src2/comic.js";
 import { createCharacter2, setPose2 } from "../src2/character2.js";
 import { bakeCharacter } from "../src2/bake.js";
+import { createCharacter3, loadModel } from "../src2/model3d.js";
 import * as R from "./race.js";
 import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
@@ -86,9 +87,25 @@ const heroKey = new THREE.PointLight(0xffe2b8, 30, 9, 1.2);
 const heroRim = new THREE.DirectionalLight(0x6fd8ff, 2.2);
 scene.add(heroKey, heroRim, heroRim.target);
 
+// ?model=3d: pelari memakai model 3D (assets/model/*.glb). Kalau gagal dimuat, kembali ke model kode.
+const MODEL3D = params.get("model") === "3d";
+const models = {};
+if (MODEL3D) {
+  for (const who of ["kilat", "bongkeng"]) {
+    try {
+      models[who] = await loadModel(`./assets/model/${who}.glb`);
+    } catch (e) {
+      console.warn("model 3D gagal dimuat, pakai model kode:", who, e);
+    }
+  }
+}
 function makeRunner(outfit, x) {
-  const ch = createCharacter2(outfit, { expression: "grit" });
-  bakeCharacter(ch);
+  let ch;
+  if (models[outfit]) ch = createCharacter3(outfit, models[outfit], { expression: "grit" });
+  else {
+    ch = createCharacter2(outfit, { expression: "grit" });
+    bakeCharacter(ch);
+  }
   ch.position.set(x, 0, 0.3);
   scene.add(ch);
   return { ch, poses: posesFor(ch) };
