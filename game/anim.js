@@ -1,6 +1,7 @@
 // Animasi lari prosedural untuk karakter versi 2.
 // phase: satuan ketukan dari simulasi (1 ketukan = 1 siklus langkah kiri+kanan).
 import { setPose2 } from "../src2/character2.js";
+import { legAngles, footHeight, pelvisHeight } from "./gait.js";
 
 const JOINTS = ["spine", "chest", "neck", "hipL", "hipR", "kneeL", "kneeR", "ankleL", "ankleR", "shoulderL", "shoulderR", "elbowL", "elbowR"];
 
@@ -10,37 +11,45 @@ export function capturePose(ch, name) {
   const J = ch.userData.joints;
   const out = { rootY: J.pelvis.position.y - ch.userData.hipY, pelvis: J.pelvis.rotation.toArray().slice(0, 3) };
   for (const k of JOINTS) out[k] = J[k].rotation.toArray().slice(0, 3);
+  out.rootY = grounded(out, ch.userData.hipY); // pose diam juga menapak, tidak tenggelam
   return out;
+}
+
+// Tinggi pelvis (relatif hipY) supaya kaki yang paling rendah tepat menyentuh aspal.
+function grounded(P, hipY) {
+  const low = Math.min(footHeight(P.hipL[0], P.kneeL[0], P.ankleL[0]), footHeight(P.hipR[0], P.kneeR[0], P.ankleR[0]));
+  return -hipY - low;
 }
 
 const tmp = {};
 function runPose(ch, phase, speedN, amp) {
-  const f = phase * Math.PI * 2;
-  const s = Math.sin(f);
-  const c = Math.cos(f);
-  const A = amp * (0.55 + 0.45 * speedN);
-  // kaki: paha berayun berlawanan, lutut menekuk paling dalam saat kaki diayun ke depan
-  tmp.hipL = [0.3 + 1.05 * s * A, 0, 0.04];
-  tmp.hipR = [0.3 - 1.05 * s * A, 0, -0.04];
-  const kL = 0.5 + 0.5 * Math.sin(f + 1.25);
-  const kR = 0.5 + 0.5 * Math.sin(f + Math.PI + 1.25);
-  tmp.kneeL = [-(0.25 + 1.55 * kL * A), 0, 0];
-  tmp.kneeR = [-(0.25 + 1.55 * kR * A), 0, 0];
-  tmp.ankleL = [0.35 * Math.sin(f + 2.2) * A, 0, 0];
-  tmp.ankleR = [0.35 * Math.sin(f + Math.PI + 2.2) * A, 0, 0];
-  // lengan berlawanan dengan kaki
-  tmp.shoulderL = [-1.15 * s * A, 0.1, 0.16];
-  tmp.shoulderR = [1.15 * s * A, -0.1, -0.16];
-  tmp.elbowL = [1.35 + 0.25 * s * A, 0, 0];
-  tmp.elbowR = [1.35 - 0.25 * s * A, 0, 0];
-  // badan condong ke depan sesuai kecepatan, sedikit memutar mengikuti langkah
-  const leanF = 0.12 + 0.24 * speedN;
-  tmp.spine = [-leanF, 0.12 * s * A, 0];
-  tmp.chest = [-0.08 * speedN, 0.2 * s * A, -0.03 * c];
-  tmp.neck = [leanF * 0.85, -0.18 * s * A, 0];
-  tmp.pelvis = [0, -0.16 * s * A, 0.03 * c * A];
-  // naik-turun: dua kali per siklus (tiap kaki menapak), melayang di antara langkah
-  tmp.rootY = (Math.abs(Math.sin(f)) * 0.07 - 0.02) * A;
+  const A = amp * (0.55 + 0.45 * Math.min(1, speedN));
+  // fase bulat = kaki kanan menapak, .5 = kaki kiri (sama dengan ketukan di simulasi)
+  const L = legAngles(phase + 0.5, A);
+  const R = legAngles(phase, A);
+  tmp.hipL = [L.hip, 0, 0.03];
+  tmp.hipR = [R.hip, 0, -0.03];
+  tmp.kneeL = [L.knee, 0, 0];
+  tmp.kneeR = [R.knee, 0, 0];
+  tmp.ankleL = [L.ankle, 0, 0];
+  tmp.ankleR = [R.ankle, 0, 0];
+  // +1 saat lutut kiri paling tinggi: tangan kanan ikut maju (berlawanan dengan kaki)
+  const s = Math.cos((phase - 0.16) * Math.PI * 2);
+  // ayunan lengan: ke depan siku menutup (tangan setinggi dagu), ke belakang siku membuka
+  const swing = (v) => (v > 0 ? 1.15 * v : 1.05 * v) * A;
+  tmp.shoulderL = [swing(-s), 0.08, 0.14];
+  tmp.shoulderR = [swing(s), -0.08, -0.14];
+  tmp.elbowL = [1.5 - 0.45 * s * A, 0, 0];
+  tmp.elbowR = [1.5 + 0.45 * s * A, 0, 0];
+  // akselerasi: badan condong dalam; makin dekat kecepatan puncak makin tegak
+  const drive = 1 - Math.min(1, speedN);
+  const lean = (0.2 + 0.4 * drive * drive) * Math.min(1, amp);
+  tmp.spine = [-lean, 0.1 * s * A, 0];
+  tmp.chest = [-0.08, 0.2 * s * A, -0.02 * s * A];
+  // kepala tetap tenang menghadap depan
+  tmp.neck = [lean * 0.8 + 0.05, -0.2 * s * A, 0];
+  tmp.pelvis = [0, -0.17 * s * A, 0.045 * Math.sin(phase * Math.PI * 2) * A];
+  tmp.rootY = pelvisHeight(phase, A) - ch.userData.hipY;
   return tmp;
 }
 
