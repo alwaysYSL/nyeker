@@ -22,7 +22,7 @@ function grounded(P, hipY) {
 }
 
 const tmp = {};
-function runPose(ch, phase, speedN, amp) {
+function runPose(ch, phase, speedN, amp, power = 0) {
   const A = amp * (0.55 + 0.45 * Math.min(1, speedN));
   // fase bulat = kaki kanan menapak, .5 = kaki kiri (sama dengan ketukan di simulasi)
   const L = legAngles(phase + 0.5, A);
@@ -36,14 +36,14 @@ function runPose(ch, phase, speedN, amp) {
   // +1 saat lutut kiri paling tinggi: tangan kanan ikut maju (berlawanan dengan kaki)
   const s = Math.cos((phase - 0.16) * Math.PI * 2);
   // ayunan lengan: ke depan siku menutup (tangan setinggi dagu), ke belakang siku membuka
-  const swing = (v) => (v > 0 ? 1.15 * v : 1.05 * v) * A;
+  const swing = (v) => (v > 0 ? 1.15 * v : 1.05 * v) * A * (1 + 0.3 * power);
   tmp.shoulderL = [swing(-s), 0.08, 0.14];
   tmp.shoulderR = [swing(s), -0.08, -0.14];
   tmp.elbowL = [1.5 - 0.45 * s * A, 0, 0];
   tmp.elbowR = [1.5 + 0.45 * s * A, 0, 0];
   // akselerasi: badan condong dalam; makin dekat kecepatan puncak makin tegak
   const drive = 1 - Math.min(1, speedN);
-  const lean = (0.2 + 0.4 * drive * drive) * Math.min(1, amp);
+  const lean = (0.2 + 0.4 * drive * drive + 0.22 * power) * Math.min(1, amp); // ngebut: menukik ala anime
   tmp.spine = [-lean, 0.1 * s * A, 0];
   tmp.chest = [-0.08, 0.2 * s * A, -0.02 * s * A];
   // kepala tetap tenang menghadap depan
@@ -72,14 +72,14 @@ function apply(ch, P, base, w) {
 // state: "ready" | "run" | "lean" | "cool" | "win" | "lose"
 // wobble 0..1: irama tidak rata / kesandung (badan goyang, lengan berantakan)
 // tired 0..1: stamina hampir habis (membungkuk, ngos-ngosan)
-export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0, wobble = 0, tired = 0 }, poses) {
+export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0, wobble = 0, tired = 0, power = 0 }, poses) {
   const J = ch.userData.joints;
   if (state === "ready") {
     apply(ch, poses.ready, null, 1);
     J.pelvis.position.y += Math.sin(time * 3) * 0.008; // napas
   } else if (state === "run" || state === "cool") {
     const amp = state === "cool" ? Math.max(0.25, speedN) : 1;
-    apply(ch, runPose(ch, phase, speedN, amp), blend < 1 ? poses.ready : null, blend);
+    apply(ch, runPose(ch, phase, speedN, amp, power), blend < 1 ? poses.ready : null, blend);
     if (state === "run") strain(J, time, wobble, tired);
   } else if (state === "lean") {
     const P = runPose(ch, phase, speedN, 0.8);
