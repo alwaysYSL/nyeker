@@ -598,13 +598,17 @@ function finishRace(dq = false) {
   // Kilat belum finis: selisihnya ditampilkan sebagai jarak yang tersisa (meter).
   let kt = k.time;
   let bt = b.time;
+  let bAtEnd = null; // keadaan Bongkeng di garis; baru dipakai setelah layar tertutup
   if (!dq && kt !== null && bt === null) {
+    const seen = { ...b }; // yang sedang tampil di layar tidak boleh ikut maju
     let t = G.raceT;
     for (let i = 0; i < 20 * 120 && b.time === null; i++) {
       t += SUB;
       R.stepAI(b, SUB, t);
     }
     bt = b.time;
+    bAtEnd = { ...b };
+    Object.assign(b, seen);
   }
   const kEst = !dq && kt === null;
   const left = Math.max(0, R.DISTANCE - k.pos - R.chestOffset(k));
@@ -641,6 +645,7 @@ function finishRace(dq = false) {
   if (win) sfx.win();
   else sfx.lose();
   go2(() => {
+    if (bAtEnd) Object.assign(b, bAtEnd);
     G.resultAt = wallNow();
     G.coast = 0; // kamera hasil menghitung dari posisi simulasi
     $("finis-stamp").classList.add("hidden");
