@@ -8,7 +8,8 @@ import * as R from "./race.js";
 import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { displayPhase } from "./gait.js";
-import { createAnimeFx } from "./anime.js";
+import { createSpeedLines } from "./anime.js";
+import { pickShot, finishArc } from "./shots.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
 import { transition, animateResult, finishStamp, createTape } from "./juice.js";
@@ -214,33 +215,9 @@ const tape = createTape(scene);
 // pindah layar lewat sapuan; uji otomatis (?manual=1) langsung tanpa animasi
 const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
-// efek anime dimatikan kalau pengguna meminta gerak dikurangi
-const fx = createAnimeFx();
-if (matchMedia("(prefers-reduced-motion: reduce)").matches) fx.enabled = false;
-
-// Momen dramatis selama lari: mulai ngebut, saling salip.
-function animeBeats(k, b) {
-  if (k.time !== null || !k.started || G.slowmo) return;
-  const free = G.raceT - G.cutAt > 3; // jangan beruntun
-  if (R.zoneOf(k) !== "ngebut") {
-    if (G.ngebut < 0.1) G.ngebutShown = false;
-  } else if (!G.ngebutShown && free && k.pos > 8) {
-    G.ngebutShown = true;
-    G.cutAt = G.raceT;
-    fx.cutin("kilat", { top: 15, ms: 750 });
-    fx.onoma("WUSSS!!", { left: "10%", top: "48%" });
-  }
-  const d = k.pos - b.pos;
-  const lead = d > 0.15 ? 1 : d < -0.15 ? -1 : G.lead;
-  if (lead !== G.lead) {
-    if (G.lead && k.pos > 15 && k.pos < 88 && G.raceT - G.cutAt > 3) {
-      G.cutAt = G.raceT;
-      fx.cutin(lead > 0 ? "kilat" : "bongkeng", { top: 15, dir: lead, ms: 750 });
-      fx.onoma("SALIP!", { left: "10%", top: "48%", color: lead > 0 ? "#ffe600" : "#33e1ff" });
-    }
-    G.lead = lead;
-  }
-}
+const speedLines = createSpeedLines();
+// pengguna yang meminta gerak dikurangi: tanpa garis kecepatan, potongan kamera, dan kamera miring
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function resetRace() {
   G.k = R.createRunner(R.STATS.kilat);
@@ -261,10 +238,7 @@ function resetRace() {
   G.glowO = 0;
   G.ngebut = 0;
   G.outcome = null;
-  G.lead = 0; // siapa yang di depan: 1 Kilat, -1 Bongkeng
-  G.cutAt = -9; // waktu balapan cut-in terakhir
-  G.ngebutShown = false;
-  fx.reset();
+  G.shot = null; // potongan kamera sinematik (lihat shots.js)
   K.ch.position.set(LANE.k, 0, 0.3);
   B.ch.position.set(LANE.b, 0, 0.3);
   setPose2(starter, "flag");
@@ -514,7 +488,6 @@ function playerFoot(foot, evTime = performance.now()) {
   if (res.judge === "wrong" || res.judge === "stumble") {
     judgePopup(res.judge);
     sfx.judge("stumble");
-    fx.onoma("GUBRAK!", { left: "16%", top: "50%", color: "#fff" });
     if (vibrateOn) navigator.vibrate?.(40);
     G.lastZone = null;
   } else if (res.judge !== G.lastZone) {
@@ -534,10 +507,6 @@ function doLean() {
   judgePopup(res === "early" ? "early" : "lean");
   sfx.judge(res === "perfect" ? "perfect" : "good");
   G.leanT.k = 0.01;
-  if (res === "perfect") {
-    fx.impact();
-    fx.onoma("HIYAAA!!", { left: "8%", top: "20%", ms: 900 });
-  }
 }
 
 const touch = $("touch");
@@ -734,20 +703,41 @@ function cameraTarget(time) {
         tLook.set(mx, 0.95, -99.6);
         tFov = 40;
       } else if (G.slowmo) {
-        // kamera samping menggeser mengikuti pelari, berhenti di garis finis
+        // sapuan kamera: dari depan-samping yang dekat dan rendah, memutar ke samping tepat
+        // sebelum jendela dorong dada terbuka supaya garis finis terbaca jelas
         const lead = Math.max(k.pos, G.b.pos);
         const trail = Math.min(k.pos, G.b.pos);
         const gap = lead - trail;
         // tengah di antara kedua pelari (yang tertinggal jauh boleh keluar layar), garis finis tetap terlihat
         const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
-        tPos.set(6.6, 0.85, z + 0.3);
+        const a = finishArc(calm ? 100 : lead);
+        tPos.set(Math.cos(a.angle) * a.radius, a.height, z + 0.3 - Math.sin(a.angle) * a.radius);
         tLook.set(-0.1, 1.05, z);
-        tFov = 30 + Math.max(0, Math.min(14, (gap - 3.5) * 4));
+        tFov = a.fov + Math.max(0, Math.min(14, (gap - 3.5) * 4));
       } else {
         const sn = k.v / k.p.vmax;
-        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
-        tLook.set(LANE.k + 0.3, 1.1, kz - 6);
-        tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
+        const t = G.shot ? G.raceT - G.shot.at : 0; // kamera terus bergerak di dalam potongan
+        switch (G.shot?.name) {
+          case "rendah": // nyaris menyentuh aspal di belakang tumit
+            tPos.set(LANE.k - 0.55 + t * 0.12, 0.34, kz + 2.45 - t * 0.15);
+            tLook.set(LANE.k + 0.15, 1.2, kz - 2.5);
+            tFov = 66 + t * 3;
+            break;
+          case "samping": // profil depan-samping: langkah lebar terlihat penuh
+            tPos.set(LANE.k - 1.3, 0.75 + t * 0.08, kz - 2.4 + t * 0.6);
+            tLook.set(LANE.k + 0.1, 1.08, kz - 0.1);
+            tFov = 54;
+            break;
+          case "depan": // menghadang dari depan: wajah pelari, lawan di belakang bahu
+            tPos.set(LANE.k - 0.75 + t * 0.3, 0.55, kz - 2.9 + t * 0.35);
+            tLook.set(LANE.k + 0.2, 1.12, kz);
+            tFov = 48 - t * 2;
+            break;
+          default:
+            tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
+            tLook.set(LANE.k + 0.3, 1.1, kz - 6);
+            tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
+        }
       }
       break;
     case "result":
@@ -759,7 +749,15 @@ function cameraTarget(time) {
   }
 }
 
+const ROLL = { rendah: 0.11, samping: -0.13, depan: 0.15 };
+
 function updateCamera(dt, time) {
+  // potongan sinematik saat ngebut dan di meter-meter terakhir (ganti potongan = cut keras)
+  if (G.mode === "race" && !G.slowmo && G.finishT === null && !calm) {
+    const next = pickShot(G.shot, { time: G.raceT, pos: G.k.pos, ngebut: G.ngebut });
+    if (next?.name !== G.shot?.name) cutCamera = true;
+    G.shot = next;
+  } else G.shot = null;
   cameraTarget(time);
   if (cutCamera) {
     camPos.copy(tPos);
@@ -785,7 +783,7 @@ function updateCamera(dt, time) {
     G.shake = Math.max(0, G.shake - dt * 1.2);
   }
   camera.lookAt(camLook);
-  if (G.mode === "race" && !G.slowmo && G.finishT === null) camera.rotateZ(G.ngebut * 0.055); // miring ala anime
+  if (G.mode === "race" && !G.slowmo && G.finishT === null && !calm) camera.rotateZ(G.shot ? ROLL[G.shot.name] : G.ngebut * 0.055); // miring ala anime
   camera.updateProjectionMatrix();
 }
 
@@ -990,9 +988,7 @@ function startBench() {
 function startFinish() {
   G.finishT = 0;
   cutCamera = true;
-  G.shake = 0.5;
-  fx.reset();
-  fx.impact(360); // singkat: foto finis harus tetap terlihat
+  G.shake = 0.3;
   if (G.firstFinish === "b") sfx.roar();
   callout("");
   hideShout();
@@ -1036,9 +1032,6 @@ function update(dt, time, render = true) {
       k.rhythmPaused = b.rhythmPaused = true;
       sfx.music?.slowmo();
       cutCamera = true;
-      // adu tatap sebelum garis finis (jendela dorong dada baru terbuka sesudahnya)
-      fx.cutin("bongkeng", { top: 25, dir: -1, ms: 950 });
-      fx.cutin("kilat", { top: 60, ms: 950 });
       document.body.classList.add("slowmo");
       $("letterbox").classList.remove("hidden");
       hideShout();
@@ -1059,7 +1052,6 @@ function update(dt, time, render = true) {
       simulate(dt * G.timeScale);
       G.lastSimWall = wallNow();
     }
-    animeBeats(k, b);
     if (G.firstFinish !== null) startFinish();
     // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
     const F = G.fps;
@@ -1091,8 +1083,8 @@ function update(dt, time, render = true) {
   updateRhythm(dt);
 
   // garis kecepatan: hanya saat ngebut dan slow-mo (mati di kualitas rendah)
-  const lines = G.mode === "race" && G.finishT === null && quality !== "rendah";
-  fx.speed(lines ? (G.slowmo ? 0.7 : G.ngebut > 0.08 ? 0.35 + G.ngebut * 0.65 : 0) : 0);
+  const lines = G.mode === "race" && G.finishT === null && quality !== "rendah" && !calm;
+  speedLines(lines ? (G.slowmo ? 0.7 : G.ngebut > 0.08 ? 0.35 + G.ngebut * 0.65 : 0) : 0);
 
   // posisi & animasi pelari
   K.ch.position.z = 0.3 - k.pos - G.coast * k.v;
@@ -1105,6 +1097,7 @@ function update(dt, time, render = true) {
   if (G.finishT !== null && G.mode === "race") heroKey.position.set(0, 2.4, -102.4);
   else if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
   else if (G.mode === "intro" || G.mode === "result") heroKey.position.set(0.2, 2.0, mid - 2.5);
+  else if (G.shot?.name === "depan") heroKey.position.set(-2, 2.2, mid - 2.5);
   else heroKey.position.set(-2, 2.2, mid + 2.5);
   heroRim.position.set(4, 3, mid - 6);
   heroRim.target.position.set(0, 1, mid);
@@ -1130,9 +1123,13 @@ function animateRunner(R_, r, key, dt, time) {
   if (!r.started || R_.anim === undefined || r.phase < R_.anim - 1) R_.anim = r.phase;
   const tapping = r.time === null && r.lastTapT != null; // setelah finis fase sudah maju sendiri
   R_.anim = displayPhase(R_.anim, { phase: r.phase, rate: tapping ? r.rate : r.v / 2.2, since: tapping ? G.raceT - r.lastTapT : 0 }, dt);
+  // gaya lari anime: penuh saat ngebut, dan kedua pelari habis-habisan di 30 m terakhir
+  const spurt = r.started && r.time === null ? Math.max(0, Math.min(1, (r.pos - 68) / 10)) : 0;
+  const want = Math.max(spurt, key === "k" ? Math.min(1, G.ngebut * 1.6) : 0);
+  R_.power = (R_.power || 0) + (want - (R_.power || 0)) * Math.min(1, dt * 6);
   const wobble = r.started && r.time === null ? 1 - R.form(r) + (r.stumble > 0 ? 0.25 : 0) : 0;
   const tired = r.started && r.time === null ? Math.max(0, 1 - r.stamina / 0.25) : 0;
-  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, power: key === "k" ? G.ngebut : Math.max(0, Math.min(1, (r.pos - 70) / 12)), time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
+  animate(R_.ch, { state, phase: R_.anim, speedN: Math.min(1.15, sn), blend, wobble, tired, power: R_.power, time: time + (key === "b" ? 0.7 : 0) }, R_.poses);
 }
 
 function draw() {

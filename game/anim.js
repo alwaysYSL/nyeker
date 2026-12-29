@@ -25,8 +25,8 @@ const tmp = {};
 function runPose(ch, phase, speedN, amp, power = 0) {
   const A = amp * (0.55 + 0.45 * Math.min(1, speedN));
   // fase bulat = kaki kanan menapak, .5 = kaki kiri (sama dengan ketukan di simulasi)
-  const L = legAngles(phase + 0.5, A);
-  const R = legAngles(phase, A);
+  const L = legAngles(phase + 0.5, A, power);
+  const R = legAngles(phase, A, power);
   tmp.hipL = [L.hip, 0, 0.03];
   tmp.hipR = [R.hip, 0, -0.03];
   tmp.kneeL = [L.knee, 0, 0];
@@ -36,20 +36,20 @@ function runPose(ch, phase, speedN, amp, power = 0) {
   // +1 saat lutut kiri paling tinggi: tangan kanan ikut maju (berlawanan dengan kaki)
   const s = Math.cos((phase - 0.16) * Math.PI * 2);
   // ayunan lengan: ke depan siku menutup (tangan setinggi dagu), ke belakang siku membuka
-  const swing = (v) => (v > 0 ? 1.15 * v : 1.05 * v) * A * (1 + 0.3 * power);
-  tmp.shoulderL = [swing(-s), 0.08, 0.14];
-  tmp.shoulderR = [swing(s), -0.08, -0.14];
-  tmp.elbowL = [1.5 - 0.45 * s * A, 0, 0];
-  tmp.elbowR = [1.5 + 0.45 * s * A, 0, 0];
+  const swing = (v) => (v > 0 ? 1.15 + 0.45 * power : 1.05 + 0.75 * power) * v * A; // anime: tangan jauh ke belakang
+  tmp.shoulderL = [swing(-s), 0.08, 0.14 + 0.16 * power];
+  tmp.shoulderR = [swing(s), -0.08, -0.14 - 0.16 * power];
+  tmp.elbowL = [1.5 + 0.2 * power - (0.45 + 0.25 * power) * s * A, 0, 0];
+  tmp.elbowR = [1.5 + 0.2 * power + (0.45 + 0.25 * power) * s * A, 0, 0];
   // akselerasi: badan condong dalam; makin dekat kecepatan puncak makin tegak
   const drive = 1 - Math.min(1, speedN);
-  const lean = (0.2 + 0.4 * drive * drive + 0.22 * power) * Math.min(1, amp); // ngebut: menukik ala anime
+  const lean = (0.2 + 0.4 * drive * drive + 0.5 * power) * Math.min(1, amp); // ngebut: menukik ala anime
   tmp.spine = [-lean, 0.1 * s * A, 0];
-  tmp.chest = [-0.08, 0.2 * s * A, -0.02 * s * A];
+  tmp.chest = [-0.08 - 0.1 * power, (0.2 + 0.16 * power) * s * A, -0.02 * s * A];
   // kepala tetap tenang menghadap depan
-  tmp.neck = [lean * 0.8 + 0.05, -0.2 * s * A, 0];
+  tmp.neck = [lean * 0.85 + 0.05 + 0.1 * power, -(0.2 + 0.14 * power) * s * A, 0]; // mata tetap ke depan
   tmp.pelvis = [0, -0.17 * s * A, 0.045 * Math.sin(phase * Math.PI * 2) * A];
-  tmp.rootY = pelvisHeight(phase, A) - ch.userData.hipY;
+  tmp.rootY = pelvisHeight(phase, A, power) - ch.userData.hipY;
   return tmp;
 }
 

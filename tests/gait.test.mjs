@@ -26,6 +26,13 @@ test("kaki tumpu menapak, ada fase melayang, dan pinggul tidak anjlok", () => {
     ys.push(y);
   }
   assert.ok(Math.max(...ys) - Math.min(...ys) < 0.14, "pinggul naik-turun " + (Math.max(...ys) - Math.min(...ys)));
+  for (const power of [0.5, 1]) {
+    for (let i = 0; i < N; i++) {
+      const p = i / N;
+      const h = (u) => { const a = legAngles(u, 1, power); return footHeight(a.hip, a.knee, a.ankle); };
+      assert.ok(pelvisHeight(p, 1, power) + Math.min(h(p), h(p + 0.5)) > -1e-9, "gaya anime: kaki menembus aspal di " + p);
+    }
+  }
   assert.ok(pelvisHeight(0.25) + Math.min(foot(0.25), foot(0.75)) > 0.05, "tidak ada fase melayang");
 });
 
