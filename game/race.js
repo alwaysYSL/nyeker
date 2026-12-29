@@ -181,7 +181,8 @@ export function step(r, dt, raceTime) {
     const rn = r.rate / P.comfort;
     const w = zoneWidth(r);
     const boost = r.stamina > 0.02 ? ngebutAmount(r) : 0;
-    const f = rn < 1 - w ? rn / (1 - w) : 1 + NGEBUT_BOOST * boost;
+    // pelan: kecepatan turun dengan kuadrat irama, jadi lari pelan benar-benar terasa pelan
+    const f = rn < 1 - w ? (rn / (1 - w)) ** 2 : 1 + NGEBUT_BOOST * boost;
     const effort = 0.55 + 0.45 * Math.min(1, r.v / P.vmax);
     r.stamina = Math.max(0, r.stamina - dt * (P.drain * effort + NGEBUT_DRAIN * boost));
     const stamF = r.stamina > 0.2 ? 1 : 0.8 + (0.2 * r.stamina) / 0.2;

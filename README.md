@@ -44,7 +44,8 @@ dinilai hanya dua hal: **bergantian** dan **rata**.
 
 - **Irama** = langkah per detik, dihitung dari jarak antar ketukan. Tiap pelari punya zona
   nyaman dari stat Teknik (Kilat: tengah 5 langkah/detik, zona ±19%).
-  - di bawah zona: lambat; di zona **PAS**: kecepatan penuh;
+  - di bawah zona: **PELAN**, kecepatan turun dengan kuadrat irama (0,7x zona ≈ 15 dtk);
+    di zona **PAS**: kecepatan penuh;
   - di atas zona: **NGEBUT**, sampai +10% lebih kencang, tapi stamina terkuras
     (pengganti tombol GAS, pakai di akhir);
   - lebih dari 2x zona nyaman: kaki tidak sempat menapak, **kesandung**.
@@ -54,9 +55,26 @@ dinilai hanya dua hal: **bergantian** dan **rata**.
 Semua umpan balik ada di tubuh pelari: kakinya bergerak tepat saat jempol menyentuh layar,
 cahaya di aspal bawah pelari menyala biru (PAS) atau oranye (NGEBUT), letupan kecil di bawah
 kaki yang diketuk, badan goyang dan lengan berantakan kalau irama tidak rata, membungkuk
-ngos-ngosan kalau stamina habis, kamera melebar saat ngebut. Meter irama kecil
+ngos-ngosan kalau stamina habis. Meter irama kecil
 (PELAN | PAS | NGEBUT) ada tepat di bawah kaki, dan teks hanya muncul saat zona berganti
 atau salah kaki. Slow-mo 7 m terakhir: irama terakhir dipertahankan, fokus ke dorong dada.
+
+Gaya lari berubah halus mengikuti irama (`game/gait.js`, `game/anim.js`):
+
+- **Pelan:** badan tegak (±8°), lutut rendah, tumit tidak sampai pantat, lengan pendek dan rileks.
+- **Pas:** postur sprinter (±14°), lengan mengayun sampai lewat pinggul.
+- **Ngebut:** gaya anime: menukik (±43°), langkah lebar, tumit sampai pantat, lutut tinggi,
+  mulut berteriak. Di 30 m terakhir semua pelari sedikit lebih habis-habisan, tapi gaya
+  anime penuh hanya untuk yang benar-benar ngebut.
+- Kaki tumpu dikunci ke aspal: sapuannya saat menapak sama dengan jarak yang ditempuh badan
+  (kecepatan / irama), jadi kaki tidak meluncur di irama mana pun.
+- Dorong dada dan kesandung masuk-keluar dengan halus; ekor ikat kepala tertiup ke belakang.
+
+Kamera saat ngebut tetap dari belakang: sudut melebar dulu (pelari seperti melesat), lalu
+kamera menyusul merunduk dekat aspal, mendekat, mendongak ke pelari, dan miring pelan
+bolak-balik (2–5°). Saat slow-mo kamera memutar halus dari belakang ke samping selama
+±3,4 m, selesai sebelum jendela dorong dada. Kalau sistem meminta gerak dikurangi, kamera
+tidak miring dan slow-mo langsung ke kamera samping.
 
 Waktu ketukan diambil dari `event.timeStamp` sentuhan dan simulasi dikunci ke jam, jadi irama
 tetap terukur rata walau HP sempat tersendat. Jeda speaker/Bluetooth tidak berpengaruh lagi,
@@ -127,7 +145,7 @@ mewakili HP): draw call 664 → 67, segitiga 1,10 juta → 0,38 juta, waktu fram
 ### Tes dan balance
 
 ```bash
-npm test           # 10 tes: simulasi balapan + hitungan ketukan lagu (node --test)
+npm test           # 19 tes: simulasi balapan, siklus langkah, hitungan ketukan lagu (node --test)
 npm run balance    # peluang menang vs Bongkeng untuk berbagai gaya mengetuk
 ```
 
@@ -138,13 +156,13 @@ dengan yang dipakai game. Hasil balance saat ini (skill lawan 0,66, Bongkeng ±1
 | Gaya mengetuk | Menang | Waktu pemain |
 |---|---|---|
 | rata ±10 ms, ngebut dari 70 m | 82% | 11,67 dtk |
-| rata ±20 ms, ngebut dari 70 m | 79% | 11,68 dtk |
-| agak rata ±35 ms | 45% | 11,79 dtk |
-| kurang rata ±50 ms | 6% | 12,06 dtk |
-| rata, tanpa ngebut | 53% | 11,75 dtk |
-| terlalu pelan (0,8x zona) | 34% | 11,82 dtk |
+| rata ±20 ms, ngebut dari 70 m | 78% | 11,68 dtk |
+| agak rata ±35 ms | 44% | 11,79 dtk |
+| kurang rata ±50 ms | 6% | 12,07 dtk |
+| rata, tanpa ngebut | 52% | 11,76 dtk |
+| terlalu pelan (0,8x zona) | 16% | 11,93 dtk |
 | salah kaki 5% ketukan | 9% | 12,15 dtk |
-| asal cepat (2,1x zona) | 0% | 19,27 dtk |
+| asal cepat (2,1x zona) | 0% | 19,28 dtk |
 
 ## Tiga alternatif gaya
 
@@ -161,8 +179,9 @@ Papan ringkasan tiap alternatif: `alt1/screenshots/nyeker-0-papan-semua.png`,
 
 - **Layar landscape.** Lorong penonton lebih lebar dan cocok untuk streamer.
 - **Kamera balapan:** start dari belakang pelari (rendah), tengah lari dikejar dari
-  samping-belakang dengan sudut lebar, finis pindah ke samping dengan slow-mo
-  untuk momen "dorong dada".
+  samping-belakang dengan sudut lebar (ngebut: merunduk dan miring, tetap dari belakang),
+  lalu memutar halus ke samping saat slow-mo untuk momen "dorong dada". Tidak ada potongan
+  kamera selama lari.
 - **Taruhan** tetap ada sebagai bagian cerita, memakai mata uang dalam game
   ("duit jalanan") yang tidak bisa dibeli dengan uang asli, dan hilang ketika
   cerita masuk ke turnamen resmi.
@@ -193,8 +212,8 @@ Ukuran layar acuan 844 x 390 (HP landscape).
 ```
 game/main.js        prototipe: alur layar, input, kamera, HUD, simpan data
 game/race.js        simulasi balapan murni (stats, irama kiri-kanan, ngebut, dorong dada, AI lawan)
-game/anim.js        animasi lari prosedural (siklus langkah, condong, kibaran ikat kepala)
-game/gait.js        siklus langkah (menapak, melayang) dan fase tampilan
+game/anim.js        animasi lari prosedural (gaya pelan/pas/ngebut, condong, wajah, ikat kepala)
+game/gait.js        siklus langkah (tiga gaya, kaki tumpu terkunci ke aspal, melayang) dan fase tampilan
 game/anime.js       garis kecepatan ala manga
 game/audio.js       pemutar audio: lagu loop, efek, riuh penonton, jam ketukan lagu
 game/music.js       data lagu (BPM, titik loop) dan jadwal hitung mundur di ketukan lagu
