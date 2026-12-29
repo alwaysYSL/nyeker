@@ -106,3 +106,18 @@ export function displayPhase(prev, { phase, rate, since }, dt) {
   }
   return Math.max(next, phase - 1.2);
 }
+
+// Lengan. v: -1 = paling belakang, 1 = paling depan. lean: kemiringan badan ke depan (rad).
+// Sudut bahu dihitung terhadap arah tegak (bukan terhadap badan), jadi badan yang menukik
+// tidak menggeser ayunan: tangan depan tetap setinggi dagu, tidak pernah lewat ke belakang kepala.
+export function armSwing(v, { amp = 1, power = 0, lean = 0 } = {}) {
+  const front = 0.7 + 0.2 * power;
+  const back = -0.95 - 0.6 * power;
+  const world = (front + back) / 2 + ((front - back) / 2) * v;
+  return {
+    shoulder: world * amp + lean,
+    // ke depan siku menutup, ke belakang membuka; saat habis-habisan lengan belakang hampir lurus
+    elbow: 1.45 + (0.25 * v - 0.75 * power * Math.max(0, -v)) * amp,
+    out: 0.17 + 0.07 * power, // renggang dari badan
+  };
+}

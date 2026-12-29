@@ -1,7 +1,7 @@
 // Animasi lari prosedural untuk karakter versi 2.
 // phase: satuan ketukan dari simulasi (1 ketukan = 1 siklus langkah kiri+kanan).
 import { setPose2 } from "../src2/character2.js";
-import { legAngles, footHeight, pelvisHeight } from "./gait.js";
+import { legAngles, footHeight, pelvisHeight, armSwing } from "./gait.js";
 
 const JOINTS = ["spine", "chest", "neck", "hipL", "hipR", "kneeL", "kneeR", "ankleL", "ankleR", "shoulderL", "shoulderR", "elbowL", "elbowR"];
 
@@ -35,19 +35,23 @@ function runPose(ch, phase, speedN, amp, power = 0) {
   tmp.ankleR = [R.ankle, 0, 0];
   // +1 saat lutut kiri paling tinggi: tangan kanan ikut maju (berlawanan dengan kaki)
   const s = Math.cos((phase - 0.16) * Math.PI * 2);
-  // ayunan lengan: ke depan siku menutup (tangan setinggi dagu), ke belakang siku membuka
-  const swing = (v) => (v > 0 ? 1.15 + 0.45 * power : 1.05 + 0.75 * power) * v * A; // anime: tangan jauh ke belakang
-  tmp.shoulderL = [swing(-s), 0.08, 0.14 + 0.16 * power];
-  tmp.shoulderR = [swing(s), -0.08, -0.14 - 0.16 * power];
-  tmp.elbowL = [1.5 + 0.2 * power - (0.45 + 0.25 * power) * s * A, 0, 0];
-  tmp.elbowR = [1.5 + 0.2 * power + (0.45 + 0.25 * power) * s * A, 0, 0];
   // akselerasi: badan condong dalam; makin dekat kecepatan puncak makin tegak
   const drive = 1 - Math.min(1, speedN);
   const lean = (0.2 + 0.4 * drive * drive + 0.5 * power) * Math.min(1, amp); // ngebut: menukik ala anime
-  tmp.spine = [-lean, 0.1 * s * A, 0];
-  tmp.chest = [-0.08 - 0.1 * power, (0.2 + 0.16 * power) * s * A, -0.02 * s * A];
+  const chestLean = 0.08 + 0.1 * power;
+  const L2 = armSwing(-s, { amp: A, power, lean: lean + chestLean });
+  const R2 = armSwing(s, { amp: A, power, lean: lean + chestLean });
+  // z: bahu kiri negatif dan kanan positif = menjauhi badan
+  tmp.shoulderL = [L2.shoulder, 0, -L2.out];
+  tmp.shoulderR = [R2.shoulder, 0, R2.out];
+  tmp.elbowL = [L2.elbow, 0, 0];
+  tmp.elbowR = [R2.elbow, 0, 0];
+  // puntiran badan secukupnya: terlalu besar membuat tangan menyilang di depan dada
+  const twist = (0.14 + 0.05 * power) * s * A;
+  tmp.spine = [-lean, 0.4 * twist, 0];
+  tmp.chest = [-chestLean, twist, -0.02 * s * A];
   // kepala tetap tenang menghadap depan
-  tmp.neck = [lean * 0.85 + 0.05 + 0.1 * power, -(0.2 + 0.14 * power) * s * A, 0]; // mata tetap ke depan
+  tmp.neck = [lean * 0.85 + 0.05 + 0.1 * power, -1.4 * twist, 0]; // mata tetap ke depan
   tmp.pelvis = [0, -0.17 * s * A, 0.045 * Math.sin(phase * Math.PI * 2) * A];
   tmp.rootY = pelvisHeight(phase, A, power) - ch.userData.hipY;
   return tmp;
@@ -82,7 +86,7 @@ export function animate(ch, { state, phase = 0, speedN = 0, blend = 1, time = 0,
     apply(ch, runPose(ch, phase, speedN, amp, power), blend < 1 ? poses.ready : null, blend);
     if (state === "run") strain(J, time, wobble, tired);
   } else if (state === "lean") {
-    const P = runPose(ch, phase, speedN, 0.8);
+    const P = runPose(ch, phase, speedN, 0.8, power); // kaki tidak berubah gaya saat dorong dada
     const L = poses.lean;
     // badan atas dari pose condong, kaki tetap berlari
     for (const k of ["spine", "chest", "neck", "shoulderL", "shoulderR", "elbowL", "elbowR"]) P[k] = L[k];
@@ -109,8 +113,9 @@ function strain(J, time, wobble, tired) {
   if (wobble > 0.01) {
     J.spine.rotation.z += Math.sin(time * 11) * 0.14 * wobble;
     J.chest.rotation.y += Math.sin(time * 7.3) * 0.2 * wobble;
-    J.shoulderL.rotation.z += (0.25 + Math.sin(time * 9.1) * 0.35) * wobble;
-    J.shoulderR.rotation.z -= (0.25 + Math.sin(time * 8.2) * 0.35) * wobble;
+    // lengan mengepak ke luar (tidak pernah masuk ke badan)
+    J.shoulderL.rotation.z -= (0.35 + Math.sin(time * 9.1) * 0.3) * wobble;
+    J.shoulderR.rotation.z += (0.35 + Math.sin(time * 8.2) * 0.3) * wobble;
     J.neck.rotation.z += Math.sin(time * 6.1) * 0.15 * wobble;
   }
   if (tired > 0.01) {

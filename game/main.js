@@ -9,7 +9,6 @@ import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { displayPhase } from "./gait.js";
 import { createSpeedLines } from "./anime.js";
-import { pickShot, finishArc } from "./shots.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
 import { transition, animateResult, finishStamp, createTape } from "./juice.js";
@@ -216,7 +215,7 @@ const tape = createTape(scene);
 const go2 = (swap) => (MANUAL ? swap() : transition($("wipe"), swap));
 
 const speedLines = createSpeedLines();
-// pengguna yang meminta gerak dikurangi: tanpa garis kecepatan, potongan kamera, dan kamera miring
+// pengguna yang meminta gerak dikurangi: tanpa garis kecepatan
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function resetRace() {
@@ -238,7 +237,6 @@ function resetRace() {
   G.glowO = 0;
   G.ngebut = 0;
   G.outcome = null;
-  G.shot = null; // potongan kamera sinematik (lihat shots.js)
   K.ch.position.set(LANE.k, 0, 0.3);
   B.ch.position.set(LANE.b, 0, 0.3);
   setPose2(starter, "flag");
@@ -703,41 +701,20 @@ function cameraTarget(time) {
         tLook.set(mx, 0.95, -99.6);
         tFov = 40;
       } else if (G.slowmo) {
-        // sapuan kamera: dari depan-samping yang dekat dan rendah, memutar ke samping tepat
-        // sebelum jendela dorong dada terbuka supaya garis finis terbaca jelas
+        // kamera samping menggeser mengikuti pelari, berhenti di garis finis
         const lead = Math.max(k.pos, G.b.pos);
         const trail = Math.min(k.pos, G.b.pos);
         const gap = lead - trail;
         // tengah di antara kedua pelari (yang tertinggal jauh boleh keluar layar), garis finis tetap terlihat
         const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
-        const a = finishArc(calm ? 100 : lead);
-        tPos.set(Math.cos(a.angle) * a.radius, a.height, z + 0.3 - Math.sin(a.angle) * a.radius);
+        tPos.set(6.6, 0.85, z + 0.3);
         tLook.set(-0.1, 1.05, z);
-        tFov = a.fov + Math.max(0, Math.min(14, (gap - 3.5) * 4));
+        tFov = 30 + Math.max(0, Math.min(14, (gap - 3.5) * 4));
       } else {
         const sn = k.v / k.p.vmax;
-        const t = G.shot ? G.raceT - G.shot.at : 0; // kamera terus bergerak di dalam potongan
-        switch (G.shot?.name) {
-          case "rendah": // nyaris menyentuh aspal di belakang tumit
-            tPos.set(LANE.k - 0.55 + t * 0.12, 0.34, kz + 2.45 - t * 0.15);
-            tLook.set(LANE.k + 0.15, 1.2, kz - 2.5);
-            tFov = 66 + t * 3;
-            break;
-          case "samping": // profil depan-samping: langkah lebar terlihat penuh
-            tPos.set(LANE.k - 1.3, 0.75 + t * 0.08, kz - 2.4 + t * 0.6);
-            tLook.set(LANE.k + 0.1, 1.08, kz - 0.1);
-            tFov = 54;
-            break;
-          case "depan": // menghadang dari depan: wajah pelari, lawan di belakang bahu
-            tPos.set(LANE.k - 0.75 + t * 0.3, 0.55, kz - 2.9 + t * 0.35);
-            tLook.set(LANE.k + 0.2, 1.12, kz);
-            tFov = 48 - t * 2;
-            break;
-          default:
-            tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
-            tLook.set(LANE.k + 0.3, 1.1, kz - 6);
-            tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
-        }
+        tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05 - G.ngebut * 0.22, kz + 2.25); // ngebut: kamera merunduk
+        tLook.set(LANE.k + 0.3, 1.1, kz - 6);
+        tFov = 54 + Math.min(1, sn) * 9 + G.ngebut * 5; // ngebut: sudut makin lebar
       }
       break;
     case "result":
@@ -749,15 +726,7 @@ function cameraTarget(time) {
   }
 }
 
-const ROLL = { rendah: 0.11, samping: -0.13, depan: 0.15 };
-
 function updateCamera(dt, time) {
-  // potongan sinematik saat ngebut dan di meter-meter terakhir (ganti potongan = cut keras)
-  if (G.mode === "race" && !G.slowmo && G.finishT === null && !calm) {
-    const next = pickShot(G.shot, { time: G.raceT, pos: G.k.pos, ngebut: G.ngebut });
-    if (next?.name !== G.shot?.name) cutCamera = true;
-    G.shot = next;
-  } else G.shot = null;
   cameraTarget(time);
   if (cutCamera) {
     camPos.copy(tPos);
@@ -783,7 +752,6 @@ function updateCamera(dt, time) {
     G.shake = Math.max(0, G.shake - dt * 1.2);
   }
   camera.lookAt(camLook);
-  if (G.mode === "race" && !G.slowmo && G.finishT === null && !calm) camera.rotateZ(G.shot ? ROLL[G.shot.name] : G.ngebut * 0.055); // miring ala anime
   camera.updateProjectionMatrix();
 }
 
@@ -1097,7 +1065,6 @@ function update(dt, time, render = true) {
   if (G.finishT !== null && G.mode === "race") heroKey.position.set(0, 2.4, -102.4);
   else if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
   else if (G.mode === "intro" || G.mode === "result") heroKey.position.set(0.2, 2.0, mid - 2.5);
-  else if (G.shot?.name === "depan") heroKey.position.set(-2, 2.2, mid - 2.5);
   else heroKey.position.set(-2, 2.2, mid + 2.5);
   heroRim.position.set(4, 3, mid - 6);
   heroRim.target.position.set(0, 1, mid);

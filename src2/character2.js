@@ -427,7 +427,7 @@ const POSES2 = {
   lean: {
     rootY: 0.0, pelvisRot: [0, 0, 0], spine: [-0.55, 0, 0], chest: [-0.35, 0.05, 0], neck: [0.55, 0, 0],
     hipL: [1.05, 0, 0.05], kneeL: [-0.85, 0, 0], ankleL: [0.2, 0, 0], hipR: [-0.95, 0, -0.05], kneeR: [-0.35, 0, 0], ankleR: [-0.8, 0, 0],
-    shoulderL: [-1.35, 0.2, 0.55], elbowL: [0.4, 0, 0], shoulderR: [-1.45, -0.2, -0.55], elbowR: [0.35, 0, 0],
+    shoulderL: [-0.75, 0, -0.3], elbowL: [0.4, 0, 0], shoulderR: [-0.85, 0, 0.3], elbowR: [0.35, 0, 0],
   },
   victory: {
     spine: [0.1, 0, 0], chest: [0.08, -0.1, 0], neck: [0.3, 0.1, 0], hipL: [0.1, 0, 0.12], hipR: [-0.08, 0, -0.1], kneeL: [-0.2, 0, 0],
@@ -436,7 +436,7 @@ const POSES2 = {
   ready: {
     rootY: -0.09, spine: [-0.5, 0.05, 0], chest: [-0.15, 0, 0], neck: [0.55, 0, 0],
     hipL: [0.75, 0, 0], kneeL: [-1.05, 0, 0], ankleL: [0.3, 0, 0], hipR: [-0.3, 0, 0], kneeR: [-0.55, 0, 0], ankleR: [-0.25, 0, 0],
-    shoulderL: [-0.8, 0, 0.15], elbowL: [1.0, 0, 0], shoulderR: [0.55, 0, -0.15], elbowR: [1.3, 0, 0],
+    shoulderL: [-0.3, 0, -0.16], elbowL: [1.0, 0, 0], shoulderR: [1.0, 0, 0.16], elbowR: [1.3, 0, 0],
   },
   smug: {
     spine: [0.06, 0, 0], neck: [0.12, 0.35, 0], hipL: [0.08, 0, 0.1], hipR: [-0.05, 0, -0.06], kneeL: [-0.15, 0, 0],
@@ -457,7 +457,7 @@ POSES2.sprint2 = mirror(POSES2.sprint);
 POSES2.tired = {
   rootY: -0.05, spine: [-0.75, 0, 0], chest: [-0.2, 0, 0], neck: [0.35, 0, 0],
   hipL: [0.45, 0, 0.12], kneeL: [-0.55, 0, 0], hipR: [0.35, 0, -0.12], kneeR: [-0.45, 0, 0],
-  shoulderL: [0.55, 0, 0.1], elbowL: [0.25, 0, 0], shoulderR: [0.5, 0, -0.1], elbowR: [0.25, 0, 0],
+  shoulderL: [0.55, 0, -0.14], elbowL: [0.25, 0, 0], shoulderR: [0.5, 0, 0.14], elbowR: [0.25, 0, 0],
 };
 POSES2.flag = { spine: [0.05, 0, 0], neck: [0.1, -0.3, 0], shoulderR: [0.1, 0, 2.6], elbowR: [0.3, 0, 0.3], shoulderL: [0.3, 0, -0.25], elbowL: [1.2, 0, 0] };
 POSES2.cheer = { spine: [0.08, 0, 0], neck: [0.3, 0, 0], shoulderL: [0.2, 0, -2.4], shoulderR: [0.2, 0, 2.4], elbowL: [0.6, 0, -0.3], elbowR: [0.6, 0, 0.3], hipL: [0.1, 0, 0.1] };
