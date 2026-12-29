@@ -70,7 +70,7 @@ export function rigidSkin(mat) {
 
 // Lampu titik & sorot hanya dihitung kalau memang mengenai piksel ini. Di luar jarak
 // (distance) atau di luar kerucut, kontribusinya nol, jadi hasilnya sama persis.
-const LIGHTS_CULLED = (() => {
+export const LIGHTS_CULLED = (() => {
   let s = THREE.ShaderChunk.lights_fragment_begin;
   const RE = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
   // titik: lewati seluruh perhitungan kalau di luar jarak

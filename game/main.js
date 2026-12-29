@@ -9,6 +9,7 @@ import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
+import { bakeStaticLights } from "../src2/bakelight.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -127,6 +128,11 @@ function footPuff(foot, kind) {
   p.t = kind === "pelan" ? 0.55 : 1;
   p.m.visible = true;
 }
+
+// Lampu jalan & sorot motor tidak berubah: cahayanya ke dunia dipanggang sekali di sini.
+const staticLights = [];
+scene.traverse((o) => { if ((o.isPointLight || o.isSpotLight) && o !== heroKey) staticLights.push(o); });
+const bakedLights = bakeStaticLights(scene.userData.group, staticLights, heroKey);
 
 // Dunia statis (jalan, rumah, penonton, lampu): matriksnya dihitung sekali saja,
 // tidak ditelusuri ulang tiap frame.
@@ -865,7 +871,8 @@ function startBench() {
     { name: "resolusi 50%", on: () => res(0.5), off: () => res(1) },
     { name: "tanpa garis tinta", on: () => inkOn(false), off: () => inkOn(true) },
     { name: "tanpa bayangan", on: () => shadow(false), off: () => shadow(true) },
-    { name: "tanpa lampu titik/sorot", on: () => lights(false), off: () => lights(true) },
+    { name: "lampu cara lama", on: () => bakedLights.setBaked(false), off: () => bakedLights.setBaked(true) },
+    { name: "tanpa lampu karakter", on: () => lights(false), off: () => lights(true) },
     { name: "tanpa arsiran", on: () => (HATCH.uHatchOn.value = 0), off: () => (HATCH.uHatchOn.value = 1) },
     { name: "tanpa tepi penonton", on: () => showMats(shells, false), off: () => showMats(shells, true) },
     { name: "tanpa penonton", on: () => showMats(crowd, false), off: () => showMats(crowd, true) },
@@ -1044,7 +1051,21 @@ function frame(now) {
 applyQuality();
 refreshMenu();
 setMode(params.get("mode") === "race" ? "intro" : "menu");
-if (params.has("bench")) startBench();
+if (params.has("bench")) {
+  // tombol dulu: layar penuh (seperti saat main) hanya boleh diminta dari sentuhan
+  const btn = document.body.appendChild(Object.assign(document.createElement("button"), { id: "bench-start", textContent: "MULAI UJI (±1 menit)" }));
+  btn.addEventListener("click", async () => {
+    btn.remove();
+    sfx.unlock();
+    try {
+      await document.documentElement.requestFullscreen?.();
+      await screen.orientation?.lock?.("landscape");
+    } catch {
+      // desktop / browser tanpa layar penuh
+    }
+    setTimeout(() => { applyQuality(); startBench(); }, 800);
+  });
+}
 // ?manual=1 (untuk pengujian otomatis): tidak ada loop otomatis, waktu dimajukan lewat __nyeker.step()
 if (!params.has("manual")) requestAnimationFrame(frame);
 else draw();

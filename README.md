@@ -90,6 +90,10 @@ render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
 
 Target 60 fps di HP. Teknik yang dipakai (semuanya tanpa mengubah tampilan):
 
+- **Cahaya lampu jalan dipanggang** (`src2/bakelight.js`): 5 lampu jalan + 2 sorot motor tidak
+  bergerak, jadi cahayanya ke dunia dihitung sekali saat dimuat ke tekstur 3D. Per piksel
+  tinggal membaca tekstur + satu lampu pelari. Di Realme RMX2193 (Mali-G52) lampu adalah
+  beban terbesar: mematikannya menaikkan 42 -> 58 fps di kualitas sedang.
 - **Satu pass adegan (MRT).** Warna dan normal untuk garis tinta ditulis sekaligus ke dua
   target. Dulu adegan digambar dua kali (pass normal + pass warna).
 - **Target 8 bit.** Warna disimpan sRGB 8 bit, normal 8 bit (dulu half-float), jadi
