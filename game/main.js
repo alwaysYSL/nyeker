@@ -599,7 +599,6 @@ function finishRace(dq = false) {
     store.save("best", best);
   }
   const f = (x) => x.toFixed(2).replace(".", ",");
-  const total = k.counts.perfect + k.counts.good + k.counts.miss;
   const rows = dq
     ? [["STATUS", "CURI START 2X"], ["DUIT JALANAN", `-${BET}RB`, true]]
     : [
@@ -607,7 +606,7 @@ function finishRace(dq = false) {
       ["BONGKENG", `${f(bt)} DTK`],
       ["SELISIH", `${f(Math.abs(kt - bt))} DTK`],
       ["REAKSI START", `${Math.round(k.reaction * 1000)} MS`],
-      ["RITME PAS", `${k.counts.perfect}/${total} · COMBO ${k.bestCombo}`],
+      ["LANGKAH PAS", `${Math.round(((k.counts.pas + k.counts.ngebut) / Math.max(1, k.counts.steps)) * 100)}% · SALAH KAKI ${k.counts.wrong}`],
       ["DUIT JALANAN", `${win ? "+" : "-"}${BET}RB`, true],
     ];
   $("res-rows").innerHTML = rows.map(([a, v, hl], i) => `<div class="slab${hl ? " hl" : ""}" style="margin-left:${i * 8}px"><span><span class="k">${a}</span><span class="v">${v}</span></span></div>`).join("");
@@ -663,10 +662,13 @@ function cameraTarget(time) {
       if (G.slowmo) {
         // kamera samping menggeser mengikuti pelari, berhenti di garis finis
         const lead = Math.max(k.pos, G.b.pos);
-        const z = -Math.min(100.6, lead + 0.4);
+        const trail = Math.min(k.pos, G.b.pos);
+        const gap = lead - trail;
+        // tengah di antara kedua pelari (yang tertinggal jauh boleh keluar layar), garis finis tetap terlihat
+        const z = -Math.min(99.5, Math.max((lead + trail) / 2 + 0.3, lead - 3.2));
         tPos.set(6.6, 0.85, z + 0.3);
         tLook.set(-0.1, 1.05, z);
-        tFov = 30;
+        tFov = 30 + Math.max(0, Math.min(14, (gap - 3.5) * 4));
       } else {
         const sn = k.v / k.p.vmax;
         tPos.set(LANE.k - 0.6, 0.95 + sn * 0.05, kz + 2.25);
@@ -694,7 +696,7 @@ function updateCamera(dt, time) {
     const a = G.mode === "race" && !G.slowmo ? 1 - Math.exp(-dt * 10) : 1 - Math.exp(-dt * 3);
     camPos.lerp(tPos, a);
     camLook.lerp(tLook, a);
-    if (G.mode === "race" && !G.slowmo) {
+    if (G.mode === "race") {
       // sumbu lari dikunci supaya pelari tidak tertinggal kamera
       camPos.z = tPos.z;
       camLook.z = tLook.z;
@@ -773,7 +775,7 @@ function updateHud() {
   });
   const racing = k.started && k.time === null && !G.slowmo;
   put("iramaOn", racing, (v) => H.irama.classList.toggle("on", v));
-  if (racing) put("mk", Math.round(toPct(k.rate / k.p.comfort) * 2) / 2, (v) => (H.iramaMk.style.transform = `translateX(${v * 1.8}px)`));
+  if (racing) put("mk", Math.round(toPct(k.rate / k.p.comfort) * 2) / 2, (v) => (H.iramaMk.style.transform = `translateX(${v * 2.6}px)`));
   put("taunt", k.taunt > 0, (v) => H.irama.classList.toggle("taunt", v));
   // petunjuk jempol kiri/kanan: saat siap start dan 3 detik pertama lari
   const showThumbs = G.mode === "set" || G.mode === "count" || (G.mode === "race" && (!k.started || wallNow() - G.thumbsT < 3000));
@@ -934,7 +936,9 @@ function update(dt, time, render = true) {
       cutCamera = true;
       document.body.classList.add("slowmo");
       $("letterbox").classList.remove("hidden");
-      if (k.time === null && !k.leanState) callout("DORONG DADA!", "", isTouch ? "usap ke atas!" : "tekan W / ↑", 1800);
+      hideShout();
+      hint("");
+      if (k.time === null && !k.leanState) callout("DORONG DADA!", "lean", isTouch ? "usap ke atas!" : "tekan W / ↑", 1800);
     }
     if (!G.tauntDone && k.pos > 42) {
       G.tauntDone = true;
