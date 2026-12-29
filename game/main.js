@@ -39,7 +39,8 @@ const store = {
 
 const QUALITY = {
   tinggi: { dpr: 2, ink: true, shadow: 2048, label: "TINGGI" },
-  sedang: { dpr: 1.5, ink: true, shadow: 1024, label: "SEDANG" },
+  // scale: dunia 3D digambar 85% (teks & tombol tetap tajam). Realme RMX2193: 45 -> 57 fps.
+  sedang: { dpr: 1.5, scale: 0.85, ink: true, shadow: 1024, label: "SEDANG" },
   rendah: { dpr: 1, ink: false, shadow: 0, label: "RENDAH" },
 };
 const Q_ORDER = ["tinggi", "sedang", "rendah"];
@@ -146,12 +147,13 @@ world.traverse((o) => {
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 160);
 let ink = null;
 
-// ?res=0.5..1: skala resolusi dunia 3D untuk dicoba di HP (teks & tombol tetap tajam)
-let RES = Math.min(1, Math.max(0.5, Number(params.get("res")) || 1));
+// ?res=0.5..1: ganti skala resolusi dunia 3D bawaan, untuk dicoba di HP
+let RES = params.has("res") ? Math.min(1, Math.max(0.5, Number(params.get("res")) || 1)) : null;
+const resScale = () => RES ?? QUALITY[quality].scale ?? 1;
 
 function applyQuality() {
   const Q = QUALITY[quality];
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr) * RES);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr) * resScale());
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -163,7 +165,7 @@ function applyQuality() {
   }
   if (Q.ink) {
     ink = ink || new InkRenderer(renderer);
-    ink.mat.uniforms.thick.value = 1.6 * RES; // tebal garis tinta di layar tetap sama
+    ink.mat.uniforms.thick.value = 1.6 * resScale(); // tebal garis tinta di layar tetap sama
     ink.resize();
   }
   $("q-label").textContent = `KUALITAS: ${Q.label}`;
@@ -862,7 +864,7 @@ function startBench() {
   scene.traverse((o) => { if (o.isPointLight || o.isSpotLight) lamps.push(o); });
   const Q = () => QUALITY[quality];
   const setQ = (name) => { quality = name; applyQuality(); };
-  const res = (scale) => { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q().dpr) * scale); renderer.setSize(window.innerWidth, window.innerHeight, false); ink?.resize(); };
+  const res = (scale) => { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q().dpr) * resScale() * scale); renderer.setSize(window.innerWidth, window.innerHeight, false); ink?.resize(); };
   const lights = (v) => lamps.forEach((l) => (l.visible = v));
   const shadow = (v) => (sun.castShadow = v);
   const inkOn = (v) => { QUALITY.sedang.ink = v; };
@@ -1050,7 +1052,7 @@ function frame(now) {
     if (raw > 20) fpsStat.slow++;
     fpsStat.worst = Math.max(fpsStat.worst, raw);
     if (fpsStat.t > 500) {
-      fpsEl.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} FPS · terlambat ${fpsStat.slow} · terlama ${Math.round(fpsStat.worst)} ms · ${QUALITY[quality].label} · res ${Math.round(RES * 100)}%`;
+      fpsEl.textContent = `${Math.round((fpsStat.n * 1000) / fpsStat.t)} FPS · terlambat ${fpsStat.slow} · terlama ${Math.round(fpsStat.worst)} ms · ${QUALITY[quality].label} · res ${Math.round(resScale() * 100)}%`;
       Object.assign(fpsStat, { n: 0, t: 0, slow: 0, worst: 0 });
     }
   }
