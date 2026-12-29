@@ -591,7 +591,7 @@ function finishRace(dq = false) {
   const b = G.b;
   // Hasil langsung keluar begitu pelari pertama menyentuh garis.
   // Bongkeng belum finis: sisa larinya disimulasikan sampai garis (simulasi murni, instan).
-  // Kilat belum finis: waktunya diperkirakan dari sisa jarak dan kecepatan saat itu.
+  // Kilat belum finis: selisihnya ditampilkan sebagai jarak yang tersisa (meter).
   let kt = k.time;
   let bt = b.time;
   if (!dq && kt !== null && bt === null) {
@@ -603,7 +603,7 @@ function finishRace(dq = false) {
     bt = b.time;
   }
   const kEst = !dq && kt === null;
-  if (kEst) kt = G.raceT + Math.max(0, R.DISTANCE - k.pos - R.chestOffset(k)) / Math.max(k.v, 1);
+  const left = Math.max(0, R.DISTANCE - k.pos - R.chestOffset(k));
   const win = !dq && k.time !== null && (bt === null || k.time < bt);
   G.outcome = dq ? "dq" : win ? "win" : "lose";
   money += win ? BET : -BET;
@@ -618,7 +618,7 @@ function finishRace(dq = false) {
     : [
       ["WAKTU", kEst ? "BELUM FINIS" : `${f(kt)} DTK`],
       ["BONGKENG", `${f(bt)} DTK`],
-      ["SELISIH", `${f(Math.abs(kt - bt))} DTK`],
+      ["SELISIH", kEst ? `${f(left)} M` : `${f(Math.abs(kt - bt))} DTK`],
       ["REAKSI START", `${Math.round(k.reaction * 1000)} MS`],
       ["LANGKAH PAS", `${Math.round(((k.counts.pas + k.counts.ngebut) / Math.max(1, k.counts.steps)) * 100)}% · SALAH KAKI ${k.counts.wrong}`],
       ["DUIT JALANAN", `${win ? "+" : "-"}${BET}RB`, true],

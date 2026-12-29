@@ -89,3 +89,14 @@ test("ejekan lawan mempersempit zona nyaman, mental tinggi lebih tahan", () => {
   assert.ok(R.zoneWidth(weak) < R.zoneWidth(strong));
   assert.ok(R.zoneWidth(weak) < base);
 });
+
+test("tidak mengetuk sama sekali: dorongan start habis, pelari nyaris berhenti", () => {
+  for (const reaction of [0.01, 0.2, 0.5]) {
+    const r = R.createRunner(R.STATS.kilat);
+    R.launch(r, reaction);
+    let t = reaction;
+    for (let i = 0; i < 120 * 13; i++) R.step(r, 1 / 120, (t += 1 / 120));
+    assert.equal(r.time, null, `finis tanpa mengetuk (reaksi ${reaction})`);
+    assert.ok(r.pos < 25 && r.v < 0.5, `pos ${r.pos} v ${r.v}`);
+  }
+});

@@ -19,7 +19,7 @@ Alur: menu → perkenalan lawan (VS + perbandingan stats) → garis start → hi
 Begitu pelari pertama menyentuh garis finis ada "foto finis" 0,9 detik (kamera dari depan
 garis, pita putus, kilatan), lalu layar hasil muncul tanpa menunggu pelari kedua. Kalau Kilat menang,
 sisa lari Bongkeng disimulasikan instan untuk mendapat waktunya; kalau Kilat kalah,
-waktunya tertulis "BELUM FINIS" dan selisihnya diperkirakan dari sisa jarak.
+waktunya tertulis "BELUM FINIS" dan selisihnya ditampilkan sebagai sisa jarak (meter).
 
 Cuplikan layar ada di `docs/prototipe/` (`game-1-menu.png` sampai `game-7-result.png`).
 

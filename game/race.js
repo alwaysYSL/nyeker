@@ -168,7 +168,8 @@ export function step(r, dt, raceTime) {
   if (!r.started) return events;
   const P = r.p;
   if (r.time === null) {
-    const since = r.lastTapT === null ? 0 : raceTime - r.lastTapT;
+    // belum pernah mengetuk: dihitung sejak bereaksi, jadi dorongan start juga habis
+    const since = raceTime - (r.lastTapT ?? r.reaction);
     if (r.rhythmPaused) {
       r.phase += (r.rate / 2) * dt; // kaki tetap berayun dengan irama terakhir
     } else {
