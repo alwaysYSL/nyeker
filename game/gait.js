@@ -19,16 +19,22 @@ const LEG = [
   [0.9, 0.55, -0.32, 0.12], // turun menjemput tanah
 ];
 
-// Gaya "habis-habisan" ala anime: langkah jauh lebih lebar, tumit sampai pantat, lutut tinggi.
+// Gaya "habis-habisan" ala anime (mekanika sisi depan sprinter, dilebihkan):
+// - dorong: kaki belakang lurus sampai ujung jari dan tetap terjulur sebentar setelah lepas,
+//   segaris dengan badan yang condong (garis aksi dari telapak sampai kepala)
+// - lalu tumit dilipat cepat ke pantat dan paha diayun ke depan dalam keadaan terlipat
+// - lutut setinggi pinggul, betis menggantung tegak di bawah lutut, ujung kaki terangkat
+// - kaki tidak dijulurkan jauh ke depan: betis turun menjemput aspal tepat di bawah badan
 const ANIME = [
-  [0.0, 0.18, -0.62, 0.22],
-  [0.1, -0.75, -0.1, -0.7],
-  [0.22, -0.98, -1.3, -0.65],
-  [0.37, -0.35, -2.45, -0.25],
-  [0.52, 0.95, -2.35, 0.05],
-  [0.66, 1.72, -1.65, 0.25],
-  [0.79, 1.45, -0.35, 0.3],
-  [0.9, 0.75, -0.25, 0.15],
+  [0.0, 0.2, -0.42, 0.28], // menapak di bawah badan, lutut cukup kaku (pinggul tinggi)
+  [0.1, -0.74, -0.06, -0.52], // dorong: kaki lurus ke belakang, ujung kaki menjejak
+  [0.2, -0.86, -0.38, -0.42], // baru lepas: masih terjulur, segaris badan
+  [0.3, -0.5, -1.6, -0.3], // tumit mulai dilipat
+  [0.4, 0.12, -2.45, -0.12], // tumit di pantat, paha di bawah pinggul
+  [0.52, 0.95, -2.3, 0.08], // paha maju dalam keadaan terlipat
+  [0.64, 1.62, -1.72, 0.32], // lutut tinggi, betis tegak, ujung kaki naik
+  [0.76, 1.3, -1.12, 0.32], // betis mulai terbuka
+  [0.88, 0.66, -0.52, 0.22], // kaki ditarik turun-mundur menjemput aspal
 ];
 
 // Pelan: lari santai. Lutut tidak terangkat tinggi, tumit hanya sampai setengah betis,
@@ -203,14 +209,19 @@ export function displayPhase(prev, { phase, rate, since }, dt) {
 // Sudut bahu dihitung terhadap arah tegak (bukan terhadap badan), jadi badan yang menukik
 // tidak menggeser ayunan: tangan depan tetap setinggi dagu, tidak pernah lewat ke belakang kepala.
 // jog: lari pelan, ayunan pendek dan siku lebih menekuk (rileks).
+// power (ngebut): ayunan besar ala anime. Kepalan depan naik sampai dagu di depan wajah,
+// tangan belakang terlempar jauh lewat pinggul; lengan "tertahan" sebentar di ujung ayunan
+// lalu melecut melewati tengah (kurva v dibentuk, tetap mulus di tengah).
 export function armSwing(v, { amp = 1, power = 0, lean = 0, jog = 0 } = {}) {
-  const front = 0.7 + 0.15 * power - 0.25 * jog;
-  const back = -1.0 - 0.15 * power + 0.4 * jog; // tangan belakang lewat pinggul, bukan berhenti di samping
+  const front = 0.7 + 0.4 * power - 0.25 * jog;
+  const back = -1.0 - 0.42 * power + 0.4 * jog; // tangan belakang lewat pinggul, bukan berhenti di samping
+  const k = 0.6 * power;
+  v = (v * (1 + k)) / (1 + k * Math.abs(v));
   const world = (front + back) / 2 + ((front - back) / 2) * v;
   return {
     shoulder: world * amp + lean,
     // ke depan siku menutup, ke belakang membuka; siku tetap menekuk (tidak jadi sayap lurus)
-    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * v - 0.2 * power * Math.max(0, -v)) * amp,
-    out: 0.17 + 0.07 * power - 0.03 * jog, // renggang dari badan
+    elbow: 1.45 + 0.2 * jog + ((0.3 - 0.15 * jog) * v - 0.2 * power * Math.max(0, v) - 0.3 * power * Math.max(0, -v)) * amp,
+    out: 0.17 + 0.1 * power - 0.03 * jog, // renggang dari badan: siku terlihat dari belakang
   };
 }
