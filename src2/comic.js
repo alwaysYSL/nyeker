@@ -25,6 +25,7 @@ export const HATCH = {
   uShadowTint: { value: new THREE.Color(0.78, 0.66, 0.92) },
   uTime: { value: 0 },
   uCrowdHype: { value: 0 }, // 0 = diam, 1 = bersorak heboh
+  uHatchOn: { value: 1 }, // 0 = tanpa arsiran (hanya dipakai uji performa)
   uBeat: { value: 0 }, // ketukan musik saat ini (penonton melompat mengikuti irama)
 };
 
@@ -99,7 +100,7 @@ function inject(mat, bob, hatchAttr) {
       .replace("#include <lights_fragment_begin>", LIGHTS_CULLED)
       .replace(
         "void main() {",
-        `uniform float uHatchSize, uExposure, uT1, uT2; uniform vec3 uInk, uShadowTint;
+        `uniform float uHatchSize, uExposure, uT1, uT2, uHatchOn; uniform vec3 uInk, uShadowTint;
         varying vec3 vHatchP; varying vec3 vHatchN;
         // fw = lebar garis di layar (fwidth), dihitung dari turunan yang diambil di awal main()
         float lineAA(float u, float fw) {
@@ -135,7 +136,7 @@ function inject(mat, bob, hatchAttr) {
           float a1 = 1.0 - smoothstep(uT1 - 0.06, uT1 + 0.06, shade);
           float a2 = 1.0 - smoothstep(uT2 - 0.06, uT2 + 0.06, shade);
           float h = 0.0;
-          if (a1 > 0.0) {
+          if (a1 > 0.0 && uHatchOn > 0.5) {
             vec3 w = pow(abs(normalize(vHatchN)), vec3(4.0));
             w /= (w.x + w.y + w.z + 1e-4);
             h = tri(1.0, w, hatchDx, hatchDy) * a1;
