@@ -9,6 +9,7 @@ import { TRACKS, countdownBeats } from "./music.js";
 import { animate, posesFor } from "./anim.js";
 import { sfx } from "./audio.js";
 import { createBench } from "./bench.js";
+import { wipe, animateResult, finishStamp, createTape } from "./juice.js";
 import { bakeStaticLights } from "../src2/bakelight.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,7 @@ const MANUAL = params.has("manual");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const LANE = { k: -0.75, b: 0.8 };
 const BET = 150;
+const FINISH_HOLD = 0.9; // detik "foto finis" sebelum layar hasil
 
 const store = {
   load(k, d) {
@@ -185,6 +187,8 @@ const G = {
   timeScale: 1,
   slowmo: false,
   firstFinish: null,
+  finishT: null, // detik sejak foto finis dimulai
+  coast: 0, // sisa luncuran pelari di foto finis (hanya tampilan)
   k: null,
   b: null,
   aiRt: 0,
@@ -203,6 +207,9 @@ const G = {
   prevMode: null,
 };
 
+const tape = createTape(scene);
+let screenName; // layar menu yang sedang tampil (undefined saat baru dimuat)
+
 function resetRace() {
   G.k = R.createRunner(R.STATS.kilat);
   G.b = R.createAI(R.STATS.bongkeng, { seed: (Math.random() * 1e9) | 0, skill: R.RIVAL_SKILL });
@@ -210,6 +217,11 @@ function resetRace() {
   G.timeScale = 1;
   G.slowmo = false;
   G.firstFinish = null;
+  G.finishT = null;
+  G.coast = 0;
+  tape.set(0);
+  $("finis-stamp").classList.add("hidden");
+  $("cine-label").textContent = "● SLOW-MO";
   G.tauntDone = false;
   G.leanT = { k: 0, b: 0 };
   G.lastZone = null;
@@ -227,6 +239,8 @@ resetRace();
 // ---------- layar ----------
 const SCREENS = ["menu", "howto", "intro", "result", "settings"];
 function showScreen(name) {
+  if (screenName !== undefined && name !== screenName) wipe($("wipe"));
+  screenName = name;
   for (const s of SCREENS) $(s).classList.toggle("hidden", s !== name);
   $("hud").classList.toggle("hidden", !["set", "count", "race"].includes(G.mode));
 }
@@ -456,7 +470,7 @@ function eventTime(e) {
 // Satu ketukan jempol = satu langkah kaki itu.
 function playerFoot(foot, evTime = performance.now()) {
   const k = G.k;
-  if (G.mode !== "race" || !k.started || k.time !== null) return;
+  if (G.mode !== "race" || !k.started || k.time !== null || G.firstFinish !== null) return;
   const t = G.raceT + ((evTime - G.lastSimWall) / 1000) * G.timeScale;
   const res = R.footTap(k, foot, t);
   if (!res) return;
@@ -478,7 +492,7 @@ function playerFoot(foot, evTime = performance.now()) {
 }
 
 function doLean() {
-  if (G.mode !== "race") return;
+  if (G.mode !== "race" || G.firstFinish !== null) return;
   const res = R.lean(G.k);
   if (!res) return;
   judgePopup(res === "early" ? "early" : "lean");
@@ -623,7 +637,10 @@ function finishRace(dq = false) {
   if (win) sfx.win();
   else sfx.lose();
   G.resultAt = wallNow();
+  G.coast = 0; // kamera hasil menghitung dari posisi simulasi
+  $("finis-stamp").classList.add("hidden");
   setMode("result");
+  animateResult({ rows: $("res-rows"), title: $("res-title"), msg: $("res-msg"), buttons: document.querySelector(".res-btns") });
 }
 
 // ---------- kamera ----------
@@ -659,7 +676,14 @@ function cameraTarget(time) {
       tFov = 50;
       break;
     case "race":
-      if (G.slowmo) {
+      if (G.finishT !== null) {
+        // foto finis: dari depan garis, tepat di tengah dua jalur (supaya tidak ada yang tampak
+        // lebih dekat) dan agak tinggi, jadi yang dadanya menyentuh pita duluan terlihat jelas
+        const mx = (LANE.k + LANE.b) / 2;
+        tPos.set(mx, 2.1, -105);
+        tLook.set(mx, 0.95, -99.6);
+        tFov = 40;
+      } else if (G.slowmo) {
         // kamera samping menggeser mengikuti pelari, berhenti di garis finis
         const lead = Math.max(k.pos, G.b.pos);
         const trail = Math.min(k.pos, G.b.pos);
@@ -912,6 +936,21 @@ function startBench() {
   G.thumbsT = -1e9;
 }
 
+function startFinish() {
+  G.finishT = 0;
+  cutCamera = true;
+  G.shake = 0.3;
+  if (G.firstFinish === "b") sfx.roar();
+  callout("");
+  hideShout();
+  hint("");
+  $("cine-label").textContent = "● FOTO FINIS";
+  document.body.classList.add("slowmo");
+  $("letterbox").classList.remove("hidden");
+  $("finis-stamp").classList.remove("hidden");
+  finishStamp($("flash"), $("finis-stamp"));
+}
+
 function update(dt, time, render = true) {
   G.modeT += dt;
   HATCH.uTime.value = time;
@@ -927,7 +966,15 @@ function update(dt, time, render = true) {
   if (bench) {
     G.k.phase = G.b.phase = time * 2.5;
   }
-  if (G.mode === "race" && !bench) {
+  if (G.mode === "race" && !bench && G.finishT !== null) {
+    // foto finis: waktu balapan berhenti, pelari hanya meluncur pelan menerjang pita
+    G.finishT += dt;
+    G.coast += dt * 0.22;
+    k.phase += dt * 0.5;
+    b.phase += dt * 0.5;
+    tape.set((G.finishT - 0.16) / 0.9);
+    if (G.finishT >= FINISH_HOLD) finishRace(false);
+  } else if (G.mode === "race" && !bench) {
     if (!G.slowmo && Math.max(k.pos, b.pos) >= 93 && (k.time === null || b.time === null)) {
       G.slowmo = true;
       G.timeScale = 0.33;
@@ -954,7 +1001,7 @@ function update(dt, time, render = true) {
       simulate(dt * G.timeScale);
       G.lastSimWall = wallNow();
     }
-    if (G.firstFinish !== null) finishRace(false);
+    if (G.firstFinish !== null) startFinish();
     // FPS: turunkan kualitas otomatis sekali kalau terlalu berat
     const F = G.fps;
     if (!F.checked && G.raceT > 0.5) {
@@ -978,20 +1025,22 @@ function update(dt, time, render = true) {
   if (G.mode === "falsestart") hype = 0.9;
   if (G.mode === "race") hype = Math.min(1, 0.55 + (R.zoneOf(k) === "pelan" ? 0 : 0.2) + G.ngebut * 0.15 + (G.slowmo ? 0.35 : 0));
   if (G.mode === "result") hype = G.outcome === "win" ? 1 : 0.5;
+  if (G.finishT !== null && G.mode === "race") hype = 1;
   G.hype += (hype - G.hype) * Math.min(1, dt * 3);
   HATCH.uCrowdHype.value = G.hype;
   sfx.crowdLevel(CALM_MODES.has(G.mode) ? 0.2 : G.hype);
   updateRhythm(dt);
 
   // posisi & animasi pelari
-  K.ch.position.z = 0.3 - k.pos;
-  B.ch.position.z = 0.3 - b.pos;
+  K.ch.position.z = 0.3 - k.pos - G.coast * k.v;
+  B.ch.position.z = 0.3 - b.pos - G.coast * b.v;
   animateRunner(K, k, "k", dt, time);
   animateRunner(B, b, "b", dt, time);
 
   // cahaya mengikuti pelari
   const mid = -(k.pos + b.pos) / 2;
-  if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
+  if (G.finishT !== null && G.mode === "race") heroKey.position.set(0, 2.4, -102.4);
+  else if (G.slowmo) heroKey.position.set(3.5, 2.2, mid + 0.5);
   else if (G.mode === "intro" || G.mode === "result") heroKey.position.set(0.2, 2.0, mid - 2.5);
   else heroKey.position.set(-2, 2.2, mid + 2.5);
   heroRim.position.set(4, 3, mid - 6);
