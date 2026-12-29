@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Alat tinjau model 3D pelari dengan shader, garis tinta, wajah decal, dan pose game yang asli.
+     Jalankan server statis di akar repo, lalu buka misalnya:
+     tools/model/tinjau.html?set=kilat:idle:0,kilat:run:60:0.25,bongkeng:intro:-30&y=0.95&h=2.1
+     set = daftar siapa:keadaan:putar_y(derajat)[:fase lari]; dir = folder .glb (bawaan assets/model) -->
+<html><head><meta charset="utf-8"><title>tinjau model</title>
+<style>html,body{margin:0;background:#cfd6e4;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from "three";
+import { InkRenderer, HATCH } from "../../src2/comic.js";
+import { createCharacter3, loadModel } from "../../src2/model3d.js";
+import { animate, posesFor } from "../../game/anim.js";
+
+const q = new URLSearchParams(location.search);
+const dir = q.get("dir") || "../../assets/model";
+const tiles = (q.get("set") || "kilat:idle:0,kilat:idle:90,bongkeng:idle:0,bongkeng:idle:90").split(",").map((t) => t.split(":"));
+const cy = parseFloat(q.get("y") || "0.95"), fh = parseFloat(q.get("h") || "2.1"), gap = parseFloat(q.get("gap") || "1.25");
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: false, preserveDrawingBuffer: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setPixelRatio(parseFloat(q.get("dpr") || "1"));
+renderer.setSize(innerWidth, innerHeight, false);
+await Promise.all([document.fonts.load("64px Anton")]).catch(() => {});
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : 0xcfd6e4);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a8, 2.1));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
+sun.position.set(-3, 6, -4);
+scene.add(sun, sun.target);
+HATCH.uExposure.value = 0.5;
+HATCH.uShadowTint.value.setRGB(0.72, 0.68, 1.0);
+const dist = 14;
+const camera = new THREE.PerspectiveCamera(2 * Math.atan(fh / 2 / dist) * 180 / Math.PI, innerWidth / innerHeight, 1, 60);
+camera.position.set(0, cy + dist * Math.sin(parseFloat(q.get("el") || "4") * Math.PI / 180), -dist);
+camera.lookAt(0, cy, 0);
+const models = {};
+for (const [who] of tiles) models[who] = models[who] || await loadModel(`${dir}/${who}.glb`);
+tiles.forEach(([who, state, yaw = "0", phase = "0", extra = ""], i) => {
+  const ch = createCharacter3(who, models[who], { expression: "grit" });
+  const poses = posesFor(ch);
+  const holder = new THREE.Group();
+  holder.position.x = -(i - (tiles.length - 1) / 2) * gap; // kamera melihat ke +z: -x ada di kanan layar
+  holder.rotation.y = parseFloat(yaw) * Math.PI / 180;
+  holder.add(ch);
+  scene.add(holder);
+  if (state === "bind") {
+    const J = ch.userData.joints;
+    for (const k of Object.keys(J)) if (J[k] && J[k].rotation && J[k].isObject3D && !["tails", "mouth"].includes(k)) J[k].rotation.set(0, 0, 0);
+    J.shoulderL.rotation.z = -0.5; J.shoulderR.rotation.z = 0.5; J.hipL.rotation.z = -0.1; J.hipR.rotation.z = 0.1;
+    J.pelvis.position.y = ch.userData.hipY + 0.06;
+    return;
+  }
+  const speedN = state === "run" ? parseFloat(extra || "1") : 0;
+  for (let k = 0; k < 90; k++) {
+    animate(ch, { state, phase: parseFloat(phase), speedN, blend: 1, power: speedN >= 1 ? 1 : 0, jog: 0, depth: 1,
+      persona: who, mirror: who === "bongkeng", dt: 1 / 30, time: 0.2 }, poses);
+  }
+});
+const ink = new InkRenderer(renderer);
+ink.mat.uniforms.thick.value = parseFloat(q.get("ink") || "1.6");
+if (q.get("ink") === "0") renderer.render(scene, camera); else ink.render(scene, camera);
+window.__siap = true;
+</script></body></html>
