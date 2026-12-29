@@ -197,7 +197,7 @@ function crowdVariant(plan, lod = 0, shell = false) {
 // lintasan penuh: potongan di luar layar tidak digambar sama sekali (frustum culling).
 const CHUNK = 12;
 
-function buildCrowd(group, { zFrom, zTo, rows = 3, spread = 0.1, seed = 7, gapAt = null, phonesRatio = 0.12, animated = false }) {
+function buildCrowd(group, { zFrom, zTo, rows = 3, spread = 0.1, seed = 7, gapAt = null, phonesRatio = 0.12, animated = false, finish = 100 }) {
   // gapAt: [zMax, zMin, side] celah penonton untuk kamera
   const r = rng(seed);
   const variants = [];
@@ -218,7 +218,7 @@ function buildCrowd(group, { zFrom, zTo, rows = 3, spread = 0.1, seed = 7, gapAt
   const glows = [];
   const chunks = new Map();
   // tiang spanduk berdiri di antara penonton
-  const obstacles = [1.2, -100].flatMap((z) => [-1, 1].map((side) => ({ x: side * (H + 0.8), z, r: 0.08 })));
+  const obstacles = [1.2, -finish].flatMap((z) => [-1, 1].map((side) => ({ x: side * (H + 0.8), z, r: 0.08 })));
   const people = placeCrowd({ r, boxes: variants.map((v) => v.box), zFrom, zTo, rows, rowX: H + 0.36, spread, gapAt, obstacles });
   for (const p of people) {
     const { side, row, x, z, s } = p;
@@ -365,7 +365,7 @@ export function updateCrowdLOD(scene, camera) {
 }
 
 // ---- lingkungan ----
-function buildStreet(group, { night, length = 120, gap = null }) {
+function buildStreet(group, { night, finish = 100, length = finish + 20, gap = null }) {
   const parts = [];
   const add = (g, c, x, y, z, ry = 0) => { g.rotateY(ry); g.translate(x, y, z); parts.push(colored(g, c)); };
   // aspal + tepi + got
@@ -379,8 +379,8 @@ function buildStreet(group, { night, length = 120, gap = null }) {
   for (let i = 0; i < 30; i++) add(new THREE.BoxGeometry(0.4 + r() * 1.2, 0.012, 0.4 + r() * 1.6), night ? 0x24252f : 0x4b4e56, (r() - 0.5) * (ROAD_W - 1), 0.004, -r() * length, r());
   // garis kapur start & finis + garis tengah
   add(new THREE.BoxGeometry(ROAD_W - 0.2, 0.012, 0.12), 0xf4f4ee, 0, 0.012, 0);
-  add(new THREE.BoxGeometry(ROAD_W - 0.2, 0.012, 0.16), 0xf4f4ee, 0, 0.012, -100);
-  for (let z = -2; z > -100; z -= 3) add(new THREE.BoxGeometry(0.06, 0.012, 1.2), 0xd9d9cf, 0, 0.011, z);
+  add(new THREE.BoxGeometry(ROAD_W - 0.2, 0.012, 0.16), 0xf4f4ee, 0, 0.012, -finish);
+  for (let z = -2; z > -finish; z -= 3) add(new THREE.BoxGeometry(0.06, 0.012, 1.2), 0xd9d9cf, 0, 0.011, z);
   // rumah
   const wallsN = [0x6c5f7a, 0x5a6b78, 0x7a5d55, 0x5d7461, 0x77706a, 0x4f5a73];
   const wallsD = [0xe8d9b5, 0xb8d6d0, 0xf0c9a8, 0xcfe0b4, 0xe6e1d6, 0xc5cfe6];
@@ -497,7 +497,8 @@ function addMotor(group, statics, x, z, ry, color, headlight) {
   }
 }
 
-export function buildArena({ night = true, crowd = true, gap = null, animatedCrowd = false, lamps = 6 } = {}) {
+// finish: jarak garis finis dari garis start (m); jalan, penonton, dan spanduk mengikuti panjangnya
+export function buildArena({ night = true, crowd = true, gap = null, animatedCrowd = false, lamps = 6, finish = 100 } = {}) {
   const group = new THREE.Group();
   const scene = new THREE.Scene();
   scene.add(group);
@@ -506,9 +507,9 @@ export function buildArena({ night = true, crowd = true, gap = null, animatedCro
   scene.fog = new THREE.Fog(night ? 0x1d1638 : 0xcfe9ff, night ? 18 : 40, night ? 70 : 160);
 
   const statics = [];
-  buildStreet(group, { night, gap });
-  addBanner(group, statics, "BALAP LARI 100 METER · GANG MAWAR", 1.2);
-  addBanner(group, statics, "FINIS", -100, "#ff3b1f");
+  buildStreet(group, { night, gap, finish });
+  addBanner(group, statics, `BALAP LARI ${finish} METER · GANG MAWAR`, 1.2);
+  addBanner(group, statics, "FINIS", -finish, "#ff3b1f");
 
   if (night) {
     scene.add(new THREE.HemisphereLight(0x6b7bd6, 0x2a1d3a, 1.25));
@@ -520,13 +521,16 @@ export function buildArena({ night = true, crowd = true, gap = null, animatedCro
     scene.add(moon, moon.target);
     scene.userData.sun = moon;
     // lampu jalan oranye
-    for (let z = 4, i = 0; z > -60 && i < lamps; z -= 12, i++) {
+    // hanya `lamps` pertama yang memancarkan cahaya sungguhan (hemat shader); sisanya sampai finis cukup sprite cahaya
+    for (let z = 4, i = 0; z > -finish - 8; z -= 12, i++) {
       const s = (Math.round(z / 12) % 2 === 0) ? 1 : -1;
-      const p = new THREE.PointLight(0xffa24d, 9, 13, 1.6);
-      p.position.set(s * (H + 1.2), 4.6, z);
-      scene.add(p);
+      if (i < lamps) {
+        const p = new THREE.PointLight(0xffa24d, 9, 13, 1.6);
+        p.position.set(s * (H + 1.2), 4.6, z);
+        scene.add(p);
+      }
       const lamp = glow(0xffc070, 2.4, 0.9);
-      lamp.position.copy(p.position);
+      lamp.position.set(s * (H + 1.2), 4.6, z);
       group.add(lamp);
       const arm = new THREE.BoxGeometry(1.0, 0.06, 0.06);
       arm.translate(s * (H + 1.6), 4.75, z);
@@ -542,12 +546,12 @@ export function buildArena({ night = true, crowd = true, gap = null, animatedCro
     addMotor(group, statics, -1.4, 5.5, 0, 0x2f6fd8, true);
     addMotor(group, statics, 1.4, 5.6, 0.05, 0x151515, true);
     const moonSpr = glow(0xdfe6ff, 9, 0.9);
-    moonSpr.position.set(-14, 22, -80);
+    moonSpr.position.set(-14, 22, 20 - finish);
     group.add(moonSpr);
     // bintang
     const r = rng(11);
     const sv = [];
-    for (let i = 0; i < 260; i++) sv.push((r() - 0.5) * 300, 25 + r() * 60, -90 - r() * 40);
+    for (let i = 0; i < 260; i++) sv.push((r() - 0.5) * 300, 25 + r() * 60, 10 - finish - r() * 40);
     const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(sv, 3)), new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, fog: false }));
     group.add(stars);
   } else {
@@ -563,7 +567,7 @@ export function buildArena({ night = true, crowd = true, gap = null, animatedCro
   // tiang spanduk, lengan lampu, motor: satu mesh (tidak menerima bayangan, sama seperti dulu)
   if (statics.length) group.add(new THREE.Mesh(mergeGeometries(statics), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient })));
   if (crowd) {
-    buildCrowd(group, { zFrom: 9, zTo: -108, rows: 3, spread: 0.06, seed: 5, gapAt: gap, animated: animatedCrowd });
+    buildCrowd(group, { zFrom: 9, zTo: -finish - 8, rows: 3, spread: 0.06, seed: 5, gapAt: gap, animated: animatedCrowd, finish });
   }
   scene.userData.group = group;
   return scene;

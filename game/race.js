@@ -1,4 +1,4 @@
-// Simulasi balapan lari 100 meter. Tanpa grafik, supaya bisa diuji di Node.
+// Simulasi balapan lari 150 meter. Tanpa grafik, supaya bisa diuji di Node.
 //
 // Mekanik: jempol kiri = kaki kiri, jempol kanan = kaki kanan. Ketuk bergantian.
 // - Irama langkah (langkah/detik) dihitung dari jarak antar ketukan.
@@ -10,7 +10,7 @@
 // Stats menentukan batas (vmax, akselerasi, stamina, zona nyaman), skill pemain menentukan
 // seberapa dekat ke batas itu.
 
-export const DISTANCE = 100;
+export const DISTANCE = 150;
 
 export const RIVAL_SKILL = 0.66;
 
@@ -21,7 +21,7 @@ export const STATS = {
 
 export const NGEBUT_BOOST = 0.1; // kecepatan tambahan maksimum saat ngebut
 export const NGEBUT_SPAN = 0.35; // seberapa jauh di atas zona (relatif) sampai boost penuh
-export const NGEBUT_DRAIN = 0.13; // stamina per detik saat boost penuh
+export const NGEBUT_DRAIN = 0.13 * (100 / DISTANCE); // stamina per detik saat boost penuh
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -38,7 +38,8 @@ export function deriveParams(s) {
   return {
     vmax: 7.5 + s.kecepatan * 0.024, // m/detik
     accel: 1.5 + s.ledakan * 0.012,
-    drain: 0.046 * (100 / (50 + s.stamina)), // stamina per detik pada kecepatan penuh
+    // stamina per detik pada kecepatan penuh; dibagi panjang lintasan supaya cukup sampai finis
+    drain: 0.046 * (100 / (50 + s.stamina)) * (100 / DISTANCE),
     comfort: 4.6 + s.teknik * 0.008, // langkah/detik di tengah zona nyaman
     zone: 0.13 + s.teknik * 0.0012, // setengah lebar zona nyaman (relatif terhadap comfort)
     steady: 0.6 + s.teknik * 0.004, // makin besar, makin tahan irama yang kurang rata
@@ -214,8 +215,8 @@ export function step(r, dt, raceTime) {
 // ---- jempol simulasi (dipakai AI lawan, tes, dan cek balance) ----
 // cadence: irama sasaran relatif terhadap zona nyaman (1 = tengah zona).
 // jitter: simpangan baku waktu ketukan (detik). wrongProb: peluang salah kaki per ketukan.
-// ngebutFrom/ngebutLen: meter mulai & panjang ngebut, ngebutRate: irama saat ngebut.
-export function thumbs(rnd, { cadence = 1, jitter = 0.015, wrongProb = 0, ngebutFrom = 70, ngebutLen = 22, ngebutRate = 1.4, leanDist = 1.2 } = {}) {
+// ngebutFrom/ngebutLen: meter mulai & panjang ngebut (bawaan: mulai di 70% lintasan), ngebutRate: irama saat ngebut.
+export function thumbs(rnd, { cadence = 1, jitter = 0.015, wrongProb = 0, ngebutFrom = 0.7 * DISTANCE, ngebutLen = 0.22 * DISTANCE, ngebutRate = 1.4, leanDist = 1.2 } = {}) {
   const gauss = () => {
     let u = 0;
     for (let i = 0; i < 6; i++) u += rnd();
@@ -251,8 +252,8 @@ export function createAI(stats, { seed = 1, skill = 0.6 } = {}) {
       cadence: 0.98 + rnd() * 0.04,
       jitter: 0.008 + (1 - skill) * (0.05 + rnd() * 0.06), // tiap balapan Bongkeng beda performa
       wrongProb: (1 - skill) * 0.012,
-      ngebutFrom: 58 + skill * 10,
-      ngebutLen: 16,
+      ngebutFrom: (0.58 + skill * 0.1) * DISTANCE,
+      ngebutLen: 0.16 * DISTANCE,
       ngebutRate: 1.3,
       leanDist: 1.4 + rnd() * 0.5,
     }),
@@ -283,7 +284,7 @@ export function runRace({ player, ai, dt = 1 / 120 }) {
   let t = 0;
   launch(player.r, player.reaction);
   launch(ai, aiReaction(ai));
-  for (let i = 0; i < 30 / dt; i++) {
+  for (let i = 0; i < 45 / dt; i++) {
     t += dt;
     driveThumbs(player.r, player.T, t);
     step(player.r, dt, t);

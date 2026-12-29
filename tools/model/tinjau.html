@@ -60,5 +60,6 @@ tiles.forEach(([who, state, yaw = "0", phase = "0", extra = ""], i) => {
 const ink = new InkRenderer(renderer);
 ink.mat.uniforms.thick.value = parseFloat(q.get("ink") || "1.6");
 if (q.get("ink") === "0") renderer.render(scene, camera); else ink.render(scene, camera);
+window.__scene = scene; // untuk diukur dari luar (posisi sendi)
 window.__siap = true;
 </script></body></html>

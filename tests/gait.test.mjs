@@ -1,7 +1,7 @@
 // Siklus langkah: halus, menyambung, dan kaki menapak dengan benar.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { legAngles, legPose, ankleOffset, footHeight, pelvisHeight, STANCE, displayPhase, armSwing } from "../game/gait.js";
+import { legAngles, legPose, ankleOffset, footHeight, pelvisHeight, STANCE, stanceOf, displayPhase, armSwing } from "../game/gait.js";
 
 const N = 400;
 
@@ -63,8 +63,11 @@ test("ayunan lengan: tangan tidak pernah lewat ke belakang kepala dan tidak meny
       for (const lean of [0.25, 0.9]) for (const jog of [0, 1]) {
         const a = armSwing(v, { power, lean, jog: power ? 0 : jog });
         const upper = a.shoulder - lean; // terhadap arah tegak
-        // ngebut: lengan atas boleh sampai ±66° ke depan supaya kepalan naik setinggi dagu
-        assert.ok(upper < 1.15 && upper > -1.6, "lengan atas " + upper);
+        // ngebut: lengan atas boleh sampai ±66° ke depan supaya kepalan naik setinggi dagu.
+        // Ke belakang paling jauh ±92° dari tegak; badan yang menukik (gaya Umamusume) boleh
+        // melempar tangan sampai setinggi punggung, tapi terhadap badan tetap di batas bahu (±70°).
+        assert.ok(upper < 1.15 && upper > -1.6 - 0.55 * power * lean, "lengan atas " + upper);
+        assert.ok(a.shoulder > -1.25, "bahu terlipat ke belakang melewati batas: " + a.shoulder);
         // lengan bawah paling jauh ±155° dari arah menggantung: kepalan di depan wajah, bukan di belakang kepala
         assert.ok(upper + a.elbow < 2.7, "lengan bawah menekuk ke belakang: " + (upper + a.elbow));
         assert.ok(a.out > 0.1, "lengan menempel/masuk ke badan");
@@ -87,7 +90,7 @@ test("kaki tumpu terkunci ke aspal: tidak meluncur di semua gaya", () => {
       const u = i / N;
       let w = u - Math.floor(u);
       if (w >= 0.5) w -= 1;
-      if (Math.abs(w) > STANCE - 0.005) continue;
+      if (Math.abs(w) > stanceOf(st) - 0.005) continue;
       const a = legPose(u, st);
       const b = legPose(u + 1 / N, st);
       // badan maju 2 x stride per siklus; pergelangan harus mundur sama cepat
@@ -108,7 +111,7 @@ test("dengan kunci kaki: siklus tetap menyambung, menapak, dan tidak menembus as
       const L = legPose(p + 0.5, st);
       const low = pelvisHeight(p, st) + Math.min(footHeight(a.hip, a.knee, a.ankle), footHeight(L.hip, L.knee, L.ankle));
       assert.ok(low > -1e-9, `${name}: kaki menembus aspal di ${p}`);
-      if (Math.min(p % 0.5, 0.5 - (p % 0.5)) <= STANCE) assert.ok(low < 1e-9, `${name}: kaki tumpu melayang di ${p}`);
+      if (Math.min(p % 0.5, 0.5 - (p % 0.5)) <= stanceOf(st)) assert.ok(low < 1e-9, `${name}: kaki tumpu melayang di ${p}`);
     }
   }
 });
@@ -121,4 +124,19 @@ test("pelan, pas, dan ngebut punya bentuk langkah yang berbeda", () => {
   assert.ok(kick(pelan) > kick(pas) + 0.4 && kick(pas) > kick(ngebut), "tendangan tumit");
   const arm = (o) => { const f = armSwing(1, o), b = armSwing(-1, o); return f.shoulder - b.shoulder; };
   assert.ok(arm({ jog: 1 }) < arm({}) - 0.5 && arm({}) < arm({ power: 1 }), "ayunan lengan");
+});
+
+test("ngebut: pinggul naik-turun mulus, tidak anjlok saat kaki lepas tanah", () => {
+  for (const stride of [1.3, 1.8, 2.2]) {
+    const st = { amp: 1, power: 1, stride };
+    const M = 400;
+    let fast = 0, lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < M; i++) {
+      const a = pelvisHeight(i / M, st);
+      fast = Math.max(fast, Math.abs(pelvisHeight((i + 1) / M, st) - a) * M);
+      lo = Math.min(lo, a); hi = Math.max(hi, a);
+    }
+    assert.ok(fast < 2.5, `stride ${stride}: pinggul bergerak ${fast.toFixed(2)} m/siklus`);
+    assert.ok(hi - lo < 0.12, `stride ${stride}: pinggul naik-turun ${(hi - lo).toFixed(3)} m`);
+  }
 });

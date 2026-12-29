@@ -20,11 +20,11 @@ function avg(opts, n = 30, stats) {
   return t / n;
 }
 
-test("waktu balapan masuk akal untuk lari jalanan nyeker (10,5–13 detik)", () => {
+test("waktu balapan masuk akal untuk lari jalanan nyeker 150 m (16–19,5 detik)", () => {
   for (const jitter of [0.01, 0.035]) {
     const r = race({ jitter }, 3);
-    assert.ok(r.player > 10.5 && r.player < 13, `pemain ${r.player}`);
-    assert.ok(r.ai > 10.5 && r.ai < 13, `AI ${r.ai}`);
+    assert.ok(r.player > 16 && r.player < 19.5, `pemain ${r.player}`);
+    assert.ok(r.ai > 16 && r.ai < 19.5, `AI ${r.ai}`);
   }
 });
 
@@ -63,13 +63,13 @@ test("mengetuk asal cepat (mashing) dan salah kaki lebih lambat dari irama rata"
 
 test("ngebut di akhir membantu, ngebut sepanjang balapan kehabisan stamina", () => {
   const none = avg({ jitter: 0.015, ngebutFrom: 999 });
-  const late = avg({ jitter: 0.015, ngebutFrom: 70 });
+  const late = avg({ jitter: 0.015, ngebutFrom: 0.7 * R.DISTANCE });
   assert.ok(late < none, `akhir ${late} vs tanpa ${none}`);
   // ngebut terus tanpa berhenti saat stamina tipis
   const r = R.createRunner(R.STATS.kilat);
   R.launch(r, 0.2);
   let t = 0, foot = "L", next = 0.3;
-  for (let i = 0; i < 120 * 12 && r.time === null; i++) {
+  for (let i = 0; i < 120 * 18 && r.time === null; i++) {
     t += 1 / 120;
     while (next <= t) { foot = foot === "L" ? "R" : "L"; R.footTap(r, foot, next); next += 1 / (r.p.comfort * 1.45); }
     R.step(r, 1 / 120, t);

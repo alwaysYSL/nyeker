@@ -1,7 +1,7 @@
 {
   "name": "nyeker",
   "version": "0.0.1",
-  "description": "Nyeker: balap lari 100 meter (prototipe)",
+  "description": "Nyeker: balap lari 150 meter (prototipe)",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "balance": "node scripts/balance.mjs"
