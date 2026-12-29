@@ -82,7 +82,7 @@ audio sekarang memakai `latencyHint: "playback"` (buffer lebih besar, tahan HP s
 - Duit jalanan (awal 500rb) dan rekor waktu tersimpan di `localStorage` (`nyeker.*`).
   Duit bisa minus (utang); tidak bisa dibeli dengan uang asli.
 
-Parameter URL untuk pengujian: `?res=0.85` (skala resolusi dunia 3D, 0.5–1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
+Parameter URL untuk pengujian: `?res=1` (skala resolusi dunia 3D, 0.5–1; bawaan: sedang 0.85, lainnya 1), `?bench=res` (tiga skala resolusi x tiga kualitas, ±2 menit), `?bench=1` (uji performa di HP: ±1 menit, mengukur FPS dengan fitur grafis dimatikan satu per satu), `?fps=1` (penghitung FPS di bawah layar), `?q=rendah|sedang|tinggi`, `?mode=race` (langsung ke
 perkenalan lawan), `?debug=1` (membuka `window.__nyeker`), `?manual=1` (loop
 render berhenti, langkah waktu dijalankan manual lewat `__nyeker.step()`).
 
@@ -94,6 +94,9 @@ Target 60 fps di HP. Teknik yang dipakai (semuanya tanpa mengubah tampilan):
   bergerak, jadi cahayanya ke dunia dihitung sekali saat dimuat ke tekstur 3D. Per piksel
   tinggal membaca tekstur + satu lampu pelari. Di Realme RMX2193 (Mali-G52) lampu adalah
   beban terbesar: mematikannya menaikkan 42 -> 58 fps di kualitas sedang.
+- **Sedang menggambar dunia 3D di 85% resolusinya** (teks dan tombol tetap tajam). Hasil
+  `?bench=res` di Realme RMX2193: 44,7 -> 57,3 fps, frame lambat 33% -> 4%; 75% tidak
+  menambah lagi (57,4).
 - **Satu pass adegan (MRT).** Warna dan normal untuk garis tinta ditulis sekaligus ke dua
   target. Dulu adegan digambar dua kali (pass normal + pass warna).
 - **Target 8 bit.** Warna disimpan sRGB 8 bit, normal 8 bit (dulu half-float), jadi
